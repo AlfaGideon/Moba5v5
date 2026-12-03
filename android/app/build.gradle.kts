@@ -11,8 +11,8 @@ android {
         applicationId = "com.moba5v5.coach"
         minSdk = 26
         targetSdk = 34
-        versionCode = 8
-        versionName = "0.4.4"
+        versionCode = 9
+        versionName = "0.4.5"
         ndk {
             // Реальные телефоны — ARM. Ограничиваем ABI, чтобы native Tesseract не раздувал APK.
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
@@ -69,6 +69,8 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
     // On-device OCR (bundled, офлайн): латиница — таймер/цифры и англ. UI (ML Kit, быстро).
     implementation("com.google.mlkit:text-recognition:16.0.1")
+    // Перевод EN→RU на устройстве (модель ~30 МБ, скачивается один раз)
+    implementation("com.google.mlkit:translate:17.0.3")
     // Русский/кириллица — Tesseract (tessdata rus/eng в assets). Native .so только под ARM.
     implementation("cz.adaptech.tesseract4android:tesseract4android:4.8.0")
 }
