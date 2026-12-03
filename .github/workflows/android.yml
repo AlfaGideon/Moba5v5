@@ -43,47 +43,40 @@ jobs:
           yes | "$SDKM" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
           "$SDKM" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Unpack release keystore from the single secret
+      - name: Derive release signing key from the single secret
         id: keystore
         env:
-          KS_JSON: ${{ secrets.COACH_KEYSTORE_BASE64 }}
+          COACH_PASSPHRASE: ${{ secrets.COACH_KEYSTORE_BASE64 }}
         run: |
-          python3 - <<'PY'
-          import base64, json, os, subprocess, tempfile
-          gh_env = os.environ["GITHUB_ENV"]; gh_out = os.environ["GITHUB_OUTPUT"]
-          def out(k, v):
-              with open(gh_out, "a") as f: f.write(f"{k}={v}\n")
-          def warn(msg):
-              print(f"::warning::{msg}")
-          raw = os.environ.get("KS_JSON", "").strip()
-          if not raw:
-              warn("COACH_KEYSTORE_BASE64 не задан — собираю временным debug-ключом, Release не публикуется.")
-              out("signed", "false"); raise SystemExit(0)
-          try:
-              cfg = json.loads(raw)
-              pw = str(cfg["password"]); blob = str(cfg["keystore"]); alias = str(cfg.get("alias") or "coach")
-              data = base64.b64decode(blob, validate=True)
-          except Exception as e:
-              warn("COACH_KEYSTORE_BASE64 имеет неверный формат. Значение должно быть JSON "
-                   "{\"password\":\"...\",\"keystore\":\"<base64 файла>\"}. Собираю debug-ключом. Причина: " + type(e).__name__)
-              out("signed", "false"); raise SystemExit(0)
-          # Пароль не должен попасть в логи
-          print(f"::add-mask::{pw}")
-          ks = os.path.join(os.environ["RUNNER_TEMP"], "coach-release.jks")
-          with open(ks, "wb") as f: f.write(data)
-          chk = subprocess.run(["keytool", "-list", "-keystore", ks, "-storepass", pw, "-alias", alias],
-                               capture_output=True, text=True)
-          if chk.returncode != 0:
-              os.remove(ks)
-              warn("Ключ распакован, но пароль или alias не подходят к хранилищу. Проверь password и keystore в JSON-секрете.")
-              out("signed", "false"); raise SystemExit(0)
-          with open(gh_env, "a") as f:
-              f.write(f"COACH_KEYSTORE_FILE={ks}\n")
-              f.write(f"COACH_KEYSTORE_PASSWORD={pw}\n")
-              f.write(f"COACH_KEY_ALIAS={alias}\n")
-          out("signed", "true")
-          print("Ключ проверен — APK подпишется фиксированным ключом.")
-          PY
+          set -e
+          if [ -z "$COACH_PASSPHRASE" ]; then
+            echo "::warning::Секрет COACH_KEYSTORE_BASE64 не задан — сборка debug-ключом, Release не публикуется."
+            echo "signed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          case "$COACH_PASSPHRASE" in
+            \{*)
+              echo "::warning::Секрет в старом JSON-формате. Вставь в COACH_KEYSTORE_BASE64 ТОЛЬКО фразу-пароль (без скобок и base64). Сборка debug-ключом."
+              echo "signed=false" >> "$GITHUB_OUTPUT"; exit 0 ;;
+          esac
+          if [ "${#COACH_PASSPHRASE}" -lt 12 ]; then
+            echo "::warning::Фраза короче 12 символов — слишком слабая для ключа подписи. Сборка debug-ключом."
+            echo "signed=false" >> "$GITHUB_OUTPUT"; exit 0
+          fi
+          # Не даём фразе попасть в логи
+          echo "::add-mask::$COACH_PASSPHRASE"
+          KS="$RUNNER_TEMP/coach-release.p12"
+          python3 tools/derive-keystore.py "$KS"
+          if ! keytool -list -storetype PKCS12 -keystore "$KS" -storepass:env COACH_PASSPHRASE -alias coach >/dev/null 2>&1; then
+            echo "::error::Не удалось открыть созданный ключ. Сообщи об этой ошибке."
+            exit 1
+          fi
+          {
+            echo "COACH_KEYSTORE_FILE=$KS"
+            echo "COACH_KEYSTORE_PASSWORD=$COACH_PASSPHRASE"
+            echo "COACH_KEY_ALIAS=coach"
+          } >> "$GITHUB_ENV"
+          echo "signed=true" >> "$GITHUB_OUTPUT"
+          echo "Ключ подписи создан из фразы — APK подпишется фиксированным ключом."
 
       - name: Build release APK
         working-directory: android
