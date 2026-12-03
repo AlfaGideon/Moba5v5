@@ -27,12 +27,15 @@ android {
     // Без секрета — fallback на debug (приложение собирается, но OTA между сборками не работает).
     signingConfigs {
         create("release") {
+            // Все значения приходят из GitHub Secret (COACH_KEYSTORE_BASE64) через workflow.
+            // В репозитории паролей нет.
             val ksPath = System.getenv("COACH_KEYSTORE_FILE")
-            if (!ksPath.isNullOrEmpty() && file(ksPath).exists()) {
+            val ksPass = System.getenv("COACH_KEYSTORE_PASSWORD")
+            if (!ksPath.isNullOrEmpty() && !ksPass.isNullOrEmpty() && file(ksPath).exists()) {
                 storeFile = file(ksPath)
-                storePassword = "coach"
-                keyAlias = "coach"
-                keyPassword = "coach"
+                storePassword = ksPass
+                keyAlias = System.getenv("COACH_KEY_ALIAS")?.takeIf { it.isNotEmpty() } ?: "coach"
+                keyPassword = ksPass
             }
         }
     }

@@ -2,6 +2,7 @@
 *.jks
 *.keystore
 coach-release.jks
+coach-secret.json
 
 # Android build outputs
 android/.gradle/
@@ -16,3 +17,4 @@ node_modules/
 # OS / editor
 .DS_Store
 *.log
+_site/

@@ -43,34 +43,47 @@ jobs:
           yes | "$SDKM" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
           "$SDKM" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Decode fixed release keystore (single secret)
+      - name: Unpack release keystore from the single secret
         id: keystore
         env:
-          KS_B64: ${{ secrets.COACH_KEYSTORE_BASE64 }}
+          KS_JSON: ${{ secrets.COACH_KEYSTORE_BASE64 }}
         run: |
-          KS="$RUNNER_TEMP/coach-release.jks"
-          USE=0
-          if [ -n "$KS_B64" ]; then
-            if printf '%s' "$KS_B64" | base64 -d > "$KS" 2>/tmp/b64err; then
-              if keytool -list -keystore "$KS" -storepass coach -alias coach >/dev/null 2>&1; then
-                USE=1
-              else
-                echo "::warning::Keystore decoded but NOT readable with alias/password 'coach'. Regenerate it with the exact README command (alias coach, storepass coach, keypass coach). Building with debug key for now."
-              fi
-            else
-              echo "::warning::COACH_KEYSTORE_BASE64 is not valid base64. Paste the single-line output of: base64 -w0 coach-release.jks. Building with debug key for now."
-            fi
-          else
-            echo "::warning::COACH_KEYSTORE_BASE64 not set — building with an ephemeral debug key. OTA updates won't install over previous builds until you add this ONE secret."
-          fi
-          if [ "$USE" = "1" ]; then
-            echo "COACH_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
-            echo "signed=true" >> "$GITHUB_OUTPUT"
-            echo "Fixed release keystore validated — APK will be signed with the persistent key."
-          else
-            echo "signed=false" >> "$GITHUB_OUTPUT"
-            rm -f "$KS"
-          fi
+          python3 - <<'PY'
+          import base64, json, os, subprocess, tempfile
+          gh_env = os.environ["GITHUB_ENV"]; gh_out = os.environ["GITHUB_OUTPUT"]
+          def out(k, v):
+              with open(gh_out, "a") as f: f.write(f"{k}={v}\n")
+          def warn(msg):
+              print(f"::warning::{msg}")
+          raw = os.environ.get("KS_JSON", "").strip()
+          if not raw:
+              warn("COACH_KEYSTORE_BASE64 не задан — собираю временным debug-ключом, Release не публикуется.")
+              out("signed", "false"); raise SystemExit(0)
+          try:
+              cfg = json.loads(raw)
+              pw = str(cfg["password"]); blob = str(cfg["keystore"]); alias = str(cfg.get("alias") or "coach")
+              data = base64.b64decode(blob, validate=True)
+          except Exception as e:
+              warn("COACH_KEYSTORE_BASE64 имеет неверный формат. Значение должно быть JSON "
+                   "{\"password\":\"...\",\"keystore\":\"<base64 файла>\"}. Собираю debug-ключом. Причина: " + type(e).__name__)
+              out("signed", "false"); raise SystemExit(0)
+          # Пароль не должен попасть в логи
+          print(f"::add-mask::{pw}")
+          ks = os.path.join(os.environ["RUNNER_TEMP"], "coach-release.jks")
+          with open(ks, "wb") as f: f.write(data)
+          chk = subprocess.run(["keytool", "-list", "-keystore", ks, "-storepass", pw, "-alias", alias],
+                               capture_output=True, text=True)
+          if chk.returncode != 0:
+              os.remove(ks)
+              warn("Ключ распакован, но пароль или alias не подходят к хранилищу. Проверь password и keystore в JSON-секрете.")
+              out("signed", "false"); raise SystemExit(0)
+          with open(gh_env, "a") as f:
+              f.write(f"COACH_KEYSTORE_FILE={ks}\n")
+              f.write(f"COACH_KEYSTORE_PASSWORD={pw}\n")
+              f.write(f"COACH_KEY_ALIAS={alias}\n")
+          out("signed", "true")
+          print("Ключ проверен — APK подпишется фиксированным ключом.")
+          PY
 
       - name: Build release APK
         working-directory: android
