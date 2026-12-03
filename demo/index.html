@@ -215,11 +215,23 @@
           <button class="ghost wide" id="refreshDash">⟳ Обновить дашборд</button>
           <button class="ghost wide" id="logoutBtn">Выйти</button>
         </div>
-        <h3>Мои герои (купленные)</h3>
-        <p class="note">API не отдаёт статус покупки, поэтому список строится из сыгранных героев + твоих отметок. Отметь купленных — пики будут только из них.</p>
-        <input class="hero-input" id="ownedSearch" placeholder="поиск героя…" />
+        <h3>Мои герои</h3>
+        <p class="note">Все герои игры. Сверху — те, за кого ты играл (число матчей и винрейт), ниже — остальные. Отметь героев, которые у тебя есть: «Только купленные» в драфте учитывает только отмеченных. API статус покупки не отдаёт, поэтому отметки делаешь ты.</p>
+        <div class="roster-tools">
+          <input class="hero-input" id="ownedSearch" placeholder="поиск героя (необязательно)" />
+          <select class="hero-input" id="rosterFilter">
+            <option value="all">Все герои</option>
+            <option value="played">Только сыгранные</option>
+            <option value="unplayed">Только не сыгранные</option>
+            <option value="owned">Только отмеченные «есть»</option>
+          </select>
+          <button class="ghost wide" id="markPlayed">Отметить всех сыгранных как «есть»</button>
+        </div>
         <div class="note" id="ownedCount"></div>
-        <div id="ownedGrid" class="owned-grid"></div>
+        <h4 class="roster-h">Играл</h4>
+        <div id="rosterPlayed" class="owned-grid"></div>
+        <h4 class="roster-h">Не играл</h4>
+        <div id="rosterUnplayed" class="owned-grid"></div>
       </div>
       <div class="results" id="dashboard">
         <div class="card"><h2>Профиль</h2><div id="dashProfile"></div></div>

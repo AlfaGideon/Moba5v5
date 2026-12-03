@@ -220,3 +220,13 @@ main{padding:18px 22px 60px}
 .hero-cell img,.hero-cell .ph{width:52px;height:52px;border-radius:9px;object-fit:cover}
 .hero-cell span{font-size:10px;color:var(--mut);text-align:center;line-height:1.1;max-height:22px;overflow:hidden}
 .grid-pick-btn{font-size:12px;padding:6px 10px}
+
+/* Раздел «Мои герои»: все герои, блоки «Играл» / «Не играл» */
+.roster-tools{display:grid;gap:6px;margin-top:8px}
+.roster-h{margin:14px 0 2px;font-size:13px;color:var(--mut);text-transform:uppercase;letter-spacing:.04em}
+.owned-grid{max-height:none;overflow:visible}
+.roster-chip{display:inline-flex;align-items:center;gap:6px;padding:4px 8px 4px 4px;width:calc(50% - 4px);box-sizing:border-box;text-align:left}
+.roster-chip img,.roster-chip .ph{width:28px;height:28px;border-radius:6px;flex:0 0 28px}
+.roster-chip span{flex:1;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.roster-chip small{color:var(--mut);font-size:10px;white-space:nowrap}
+@media (min-width:720px){.roster-chip{width:calc(25% - 5px)}}
