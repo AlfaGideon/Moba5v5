@@ -11,8 +11,8 @@ android {
         applicationId = "com.moba5v5.coach"
         minSdk = 26
         targetSdk = 34
-        versionCode = 5
-        versionName = "0.4.1"
+        versionCode = 6
+        versionName = "0.4.2"
         ndk {
             // Реальные телефоны — ARM. Ограничиваем ABI, чтобы native Tesseract не раздувал APK.
             abiFilters += listOf("arm64-v8a", "armeabi-v7a")
