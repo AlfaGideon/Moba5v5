@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- COACH UI KIT · токены (совпадают с uikit/coach.css) -->
+<resources>
+    <color name="coach_bg">#070D1C</color>
+    <color name="coach_bg2">#0C1730</color>
+    <color name="coach_card">#0E1B38</color>
+    <color name="coach_card2">#122349</color>
+    <color name="coach_line">#1D3161</color>
+    <color name="coach_gold">#E8C15A</color>
+    <color name="coach_gold2">#F5D98A</color>
+    <color name="coach_blue">#3F8CFF</color>
+    <color name="coach_cyan">#39D0FF</color>
+    <color name="coach_txt">#E8EEFC</color>
+    <color name="coach_mut">#8BA0C9</color>
+    <color name="coach_good">#43D17C</color>
+    <color name="coach_bad">#FF5D6C</color>
+    <color name="coach_warn">#FFB020</color>
+    <color name="ic_launcher_background">#071022</color>
+</resources>

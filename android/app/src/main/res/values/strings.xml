@@ -1,0 +1,22 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">COACH</string>
+    <string name="tagline">умный ассистент Mobile Legends</string>
+    <string name="start">Запустить COACH</string>
+    <string name="stop">Остановить</string>
+    <string name="role">Твоя позиция</string>
+    <string name="account">Аккаунт Moonton</string>
+    <string name="game_id">Game ID (role_id)</string>
+    <string name="server_id">Server ID (zone_id)</string>
+    <string name="send_code">Отправить код в игру</string>
+    <string name="vc">Код из внутриигровой почты</string>
+    <string name="login">Войти</string>
+    <string name="notif_title">COACH активен</string>
+    <string name="notif_text">Ассистент анализирует экран и даёт подсказки</string>
+    <string name="channel_name">COACH</string>
+    <string name="tab_draft">Драфт</string>
+    <string name="tab_build">Сборка</string>
+    <string name="tab_map">Карта</string>
+    <string name="overlay_perm">Разрешите отображение поверх других приложений</string>
+    <string name="capture_perm">Разрешите захват экрана для анализа</string>
+</resources>

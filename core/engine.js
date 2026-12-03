@@ -107,8 +107,9 @@ const z = (x, mean, sd) => (sd ? (x - mean) / sd : 0);
 
 // ---- Контрпики: механики × живые контры × мета × синергия ---------------
 export function counterSuggestions(ctx) {
-  const { myLane, enemies, allies, catalog, stats = {}, counters = {}, traits, rules, idx, weights = {} } = ctx;
-  const W = { mech: 1.0, live: 40, meta: 2.0, syn: 0.8, ...weights };
+  const { myLane, enemies, allies, catalog, stats = {}, counters = {}, traits, rules, idx, pool = [], weights = {} } = ctx;
+  const W = { mech: 1.0, live: 40, meta: 2.0, syn: 0.8, pool: 2.5, ...weights };
+  const poolMap = new Map(pool.map((p) => [String(p.id), p]));
   const enemyKits = enemies.filter(Boolean).map((e) => ({ hero: e, kit: effectiveKit(e, idx) }));
   const allyKits = allies.filter(Boolean).map((a) => ({ hero: a, kit: effectiveKit(a, idx) }));
 
@@ -148,8 +149,17 @@ export function counterSuggestions(ctx) {
     if ((s.win || 0) > 0.52) reasons.push(`винрейт ${((s.win) * 100).toFixed(1)}% в текущем патче`);
     if (!kit.known) reasons.push('новый герой — оценка по живым данным');
 
-    const score = W.mech * mech + W.live * live + W.meta * meta + W.syn * syn;
-    out.push({ hero: c, kit, score, parts: { mech, live, meta, syn }, reasons: reasons.slice(0, 4) });
+    // Персонализация: бонус героям из пула игрока (с учётом его личного WR).
+    let poolBonus = 0;
+    const mine = poolMap.get(String(c.id));
+    if (mine) {
+      const myWr = mine.tc ? mine.wc / mine.tc : 0.5;
+      poolBonus = 1 + Math.max(0, myWr - 0.5) * 4 + Math.min(1, (mine.tc || 0) / 50);
+      reasons.unshift(`из твоего пула: ${mine.tc || 0} матчей, WR ${(myWr * 100).toFixed(0)}%`);
+    }
+
+    const score = W.mech * mech + W.live * live + W.meta * meta + W.syn * syn + W.pool * poolBonus;
+    out.push({ hero: c, kit, score, parts: { mech, live, meta, syn, pool: poolBonus }, reasons: reasons.slice(0, 4) });
   }
   return out.sort((a, b) => b.score - a.score);
 }

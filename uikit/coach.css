@@ -1,3 +1,11 @@
+/* ============================================================
+   COACH UI KIT · единая дизайн-система (один файл, без зависимостей)
+   Стиль: тёмно-синий + золото + лазурь (как логотип COACH).
+   Web: подключи этот файл. Android: те же токены в res/values/colors.xml
+   и themes.xml (см. docs/UIKIT.md). Никаких тяжёлых UI-библиотек.
+   Токены: --bg/--card/--gold/--blue/--cyan/--txt/--mut/--good/--bad/--warn
+   Компоненты: .card .primary .ghost .chip .reason .sugg-item .item .lane
+   ============================================================ */
 :root{
   --bg:#070d1c; --bg2:#0c1730; --card:#0e1b38; --card2:#122349;
   --line:#1d3161; --gold:#e8c15a; --gold2:#f5d98a; --blue:#3f8cff; --cyan:#39d0ff;
@@ -5,6 +13,7 @@
   --r:14px; --sh:0 10px 30px rgba(0,0,0,.4);
 }
 *{box-sizing:border-box}
+.hidden{display:none!important}
 body{margin:0;font-family:'Segoe UI',system-ui,-apple-system,sans-serif;background:
   radial-gradient(1200px 600px at 80% -10%,rgba(63,140,255,.14),transparent),
   radial-gradient(900px 500px at -10% 110%,rgba(232,193,90,.10),transparent),

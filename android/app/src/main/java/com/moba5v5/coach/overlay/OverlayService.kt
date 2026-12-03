@@ -1,0 +1,209 @@
+package com.moba5v5.coach.overlay
+
+import android.app.Activity
+import android.app.Notification
+import android.app.NotificationChannel
+import android.app.NotificationManager
+import android.app.Service
+import android.content.Context
+import android.content.Intent
+import android.content.pm.ServiceInfo
+import android.graphics.PixelFormat
+import android.media.projection.MediaProjectionManager
+import android.os.Build
+import android.os.IBinder
+import android.view.Gravity
+import android.view.LayoutInflater
+import android.view.MotionEvent
+import android.view.View
+import android.view.WindowManager
+import android.widget.Button
+import android.widget.LinearLayout
+import android.widget.TextView
+import com.moba5v5.coach.CoachApp
+import com.moba5v5.coach.R
+import com.moba5v5.coach.analysis.ScreenAnalyzer
+import com.moba5v5.coach.capture.ScreenCaptureManager
+import com.moba5v5.coach.data.GameState
+import com.moba5v5.coach.data.Hero
+import com.moba5v5.coach.engine.CoachEngine
+import kotlinx.coroutines.CoroutineScope
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.cancel
+import kotlinx.coroutines.launch
+import kotlin.math.abs
+
+// Плавающий виджет COACH поверх игры + анализ экрана.
+class OverlayService : Service() {
+    private lateinit var wm: WindowManager
+    private var bubble: View? = null
+    private var panel: View? = null
+    private lateinit var bubbleParams: WindowManager.LayoutParams
+    private var panelVisible = false
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
+    private lateinit var engine: CoachEngine
+    private val analyzer = ScreenAnalyzer()
+    private var capture: ScreenCaptureManager? = null
+
+    private var myLane = "gold"
+    private var myHeroName = ""
+    private var tab = "draft"
+    private var minute = 0
+    private var phase = "unknown"
+    private var loaded = false
+
+    override fun onBind(intent: Intent?): IBinder? = null
+
+    override fun onCreate() {
+        super.onCreate()
+        wm = getSystemService(Context.WINDOW_SERVICE) as WindowManager
+        engine = CoachEngine((application as CoachApp).repo)
+        addBubble()
+    }
+
+    override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
+        startForegroundNotif()
+        myLane = intent?.getStringExtra("lane") ?: "gold"
+        myHeroName = intent?.getStringExtra("hero") ?: ""
+        val resultCode = intent?.getIntExtra("resultCode", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
+        @Suppress("DEPRECATION")
+        val resultData = intent?.getParcelableExtra<Intent>("resultData")
+        if (resultData != null && resultCode == Activity.RESULT_OK && capture == null) {
+            try {
+                val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
+                val projection = mpm.getMediaProjection(resultCode, resultData)
+                capture = ScreenCaptureManager(this, projection) { bmp ->
+                    analyzer.analyze(bmp) { a ->
+                        minute = a.minute; phase = a.phase
+                        if (tab == "map") renderTips()
+                    }
+                }.also { it.start() }
+            } catch (_: Exception) {}
+        }
+        if (!loaded) { loaded = true; scope.launch { (application as CoachApp).repo.refreshLive(); renderTips() } }
+        else renderTips()
+        return START_NOT_STICKY
+    }
+
+    private fun startForegroundNotif() {
+        val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
+        val channelId = "coach"
+        if (Build.VERSION.SDK_INT >= 26) {
+            nm.createNotificationChannel(NotificationChannel(channelId, getString(R.string.channel_name), NotificationManager.IMPORTANCE_LOW))
+        }
+        val notif: Notification = Notification.Builder(this, channelId)
+            .setContentTitle(getString(R.string.notif_title))
+            .setContentText(getString(R.string.notif_text))
+            .setSmallIcon(android.R.drawable.ic_menu_compass)
+            .setOngoing(true)
+            .build()
+        if (Build.VERSION.SDK_INT >= 29) {
+            startForeground(1, notif, ServiceInfo.FOREGROUND_SERVICE_TYPE_MEDIA_PROJECTION)
+        } else {
+            startForeground(1, notif)
+        }
+    }
+
+    private fun overlayType(): Int = if (Build.VERSION.SDK_INT >= 26) WindowManager.LayoutParams.TYPE_APPLICATION_OVERLAY else WindowManager.LayoutParams.TYPE_PHONE
+
+    private fun addBubble() {
+        bubble = LayoutInflater.from(this).inflate(R.layout.overlay_bubble, null)
+        bubbleParams = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 20; y = 300 }
+        wm.addView(bubble, bubbleParams)
+        bubble?.setOnTouchListener(object : View.OnTouchListener {
+            private var downX = 0f; private var downY = 0f; private var startX = 0; private var startY = 0; private var moved = false
+            override fun onTouch(v: View, e: MotionEvent): Boolean {
+                when (e.action) {
+                    MotionEvent.ACTION_DOWN -> { downX = e.rawX; downY = e.rawY; startX = bubbleParams.x; startY = bubbleParams.y; moved = false }
+                    MotionEvent.ACTION_MOVE -> {
+                        val dx = (e.rawX - downX).toInt(); val dy = (e.rawY - downY).toInt()
+                        if (abs(dx) + abs(dy) > 10) moved = true
+                        bubbleParams.x = startX + dx; bubbleParams.y = startY + dy
+                        wm.updateViewLayout(bubble, bubbleParams)
+                    }
+                    MotionEvent.ACTION_UP -> if (!moved) togglePanel()
+                }
+                return true
+            }
+        })
+    }
+
+    private fun togglePanel() {
+        if (panelVisible) { panel?.let { wm.removeView(it) }; panel = null; panelVisible = false; return }
+        val p = LayoutInflater.from(this).inflate(R.layout.overlay_panel, null)
+        val pp = WindowManager.LayoutParams(
+            WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
+            overlayType(), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
+        ).apply { gravity = Gravity.TOP or Gravity.START; x = 16; y = 160 }
+        p.findViewById<Button>(R.id.panelClose).setOnClickListener { togglePanel() }
+        p.findViewById<Button>(R.id.tabDraft).setOnClickListener { tab = "draft"; renderTips() }
+        p.findViewById<Button>(R.id.tabBuild).setOnClickListener { tab = "build"; renderTips() }
+        p.findViewById<Button>(R.id.tabMap).setOnClickListener { tab = "map"; renderTips() }
+        wm.addView(p, pp)
+        panel = p; panelVisible = true
+        renderTips()
+    }
+
+    private fun renderTips() {
+        val container = panel?.findViewById<LinearLayout>(R.id.tipContainer) ?: return
+        container.removeAllViews()
+        val repo = (application as CoachApp).repo
+        addTip(container, "Статус", "${if (repo.online) "LIVE" else "офлайн-снимок"} · ${repo.catalog.size} героев · фаза: $phase · ${minute} мин", R.color.coach_mut)
+        when (tab) {
+            "draft" -> {
+                val bans = engine.banSuggestions(myLane).take(4)
+                addTip(container, "Баны под линию $myLane", "", R.color.coach_gold2)
+                bans.forEach { addTip(container, "⛔ ${it.hero.ru.ifEmpty { it.hero.name }}", it.reasons.joinToString("; "), R.color.coach_txt) }
+                scope.launch {
+                    val picks = engine.counterSuggestions(myLane, emptyList(), emptyList(), emptyMap(), (application as CoachApp).pool)
+                    picks.take(4).forEach { addTip(container, "★ ${it.hero.ru.ifEmpty { it.hero.name }}", it.reasons.joinToString("; "), R.color.coach_txt) }
+                }
+            }
+            "build" -> {
+                val hero = repo.catalog.firstOrNull { it.ru.equals(myHeroName, true) || it.name.equals(myHeroName, true) }
+                if (hero == null) { addTip(container, "Сборка", "Укажи своего героя в приложении COACH.", R.color.coach_mut); return }
+                scope.launch {
+                    val lane = hero.lanes.firstOrNull() ?: myLane
+                    val builds = repo.builds(hero.id, lane)
+                    val res = engine.solveBuild(hero, emptyList(), GameState(minute = if (minute > 0) minute else 10), builds)
+                    addTip(container, "Сборка: ${hero.ru.ifEmpty { hero.name }} (${res.source})", "", R.color.coach_gold2)
+                    res.items.forEachIndexed { i, e -> addTip(container, "${i + 1}. ${e.item?.ru ?: e.item?.name ?: "—"}", e.reason, R.color.coach_txt) }
+                    if (res.spell != null) addTip(container, "Заклинание", res.spell, R.color.coach_mut)
+                }
+            }
+            "map" -> {
+                addTip(container, "Макро-подсказки", "", R.color.coach_gold2)
+                macroTips(minute).forEach { addTip(container, it.first, it.second, R.color.coach_txt) }
+            }
+        }
+    }
+
+    private fun macroTips(min: Int): List<Pair<String, String>> = buildList {
+        if (min < 2) add("Черепаха" to "Появится в 2:00 — подготовь ротацию и вижн реки.")
+        if (min in 2..7) add("Черепаха активна" to "Контести или трейди объект; не отдавай бесплатно.")
+        if (min >= 8) add("Лорд" to "Доступен с 8:00 — контроль реки и вижн перед файтом.")
+        if (min >= 12) add("Эволюционировавший Лорд" to "Группируйтесь, не деритесь поодиночке.")
+        add("Минимап" to "Враги пропали с карты = возможный ганг. Отходи под башню.")
+        add("Ротация" to "После пуша линии смещайся к объекту или на помощь союзнику.")
+    }
+
+    private fun addTip(container: LinearLayout, title: String, body: String, colorRes: Int) {
+        val tv = TextView(this)
+        tv.text = if (body.isEmpty()) title else "$title\n$body"
+        tv.setTextColor(getColor(colorRes))
+        tv.textSize = 12f
+        tv.setPadding(0, 6, 0, 6)
+        container.addView(tv)
+    }
+
+    override fun onDestroy() {
+        super.onDestroy()
+        capture?.stop()
+        scope.cancel()
+        try { bubble?.let { wm.removeView(it) }; panel?.let { wm.removeView(it) } } catch (_: Exception) {}
+    }
+}

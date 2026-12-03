@@ -5,7 +5,7 @@
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>COACH — умный ассистент MLBB</title>
 <link rel="icon" href="/assets/logo-128.png" />
-<link rel="stylesheet" href="/css/style.css" />
+<link rel="stylesheet" href="/uikit/coach.css" />
 </head>
 <body>
 <header class="top">
@@ -35,6 +35,7 @@
   <button class="tab active" data-tab="draft">🎯 Драфт</button>
   <button class="tab" data-tab="build">🛠 Сборка</button>
   <button class="tab" data-tab="patch">📈 Патч</button>
+  <button class="tab" data-tab="account">👤 Аккаунт</button>
   <button class="tab" data-tab="how">🧠 Как это работает</button>
 </nav>
 
@@ -125,6 +126,39 @@
           <h2>Что изменилось</h2>
           <div id="patchImpact" class="sugg"></div>
           <p class="note">После применения дельт вернись во вкладку «Драфт» — рекомендации пересчитаются с учётом бафов/нерфов.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- АККАУНТ -->
+  <section class="panel" id="tab-account">
+    <div class="cols">
+      <div class="setup card">
+        <h2>Подключение аккаунта Moonton</h2>
+        <p class="note">Вход через официальный код во внутриигровой почте — без пароля. COACH получит твой ранг, частых героев и личный винрейт, чтобы давать рекомендации под тебя.</p>
+        <div id="accConnect">
+          <label class="slider">Game ID (role_id)<input class="hero-input" id="roleId" placeholder="например, 123456789" /></label>
+          <label class="slider">Server ID (zone_id)<input class="hero-input" id="zoneId" placeholder="например, 5001" /></label>
+          <button class="ghost" id="sendCode">Отправить код в игру</button>
+          <div id="vcRow" class="hidden">
+            <label class="slider">Код из внутриигровой почты<input class="hero-input" id="vc" placeholder="6 цифр" /></label>
+            <button class="primary" id="loginBtn">Войти</button>
+          </div>
+          <p class="note" id="accMsg"></p>
+        </div>
+        <div id="accConnected" class="hidden">
+          <div id="accProfile"></div>
+          <label class="slider"><input type="checkbox" id="personalize" checked /> Учитывать мой пул героев в рекомендациях</label>
+          <button class="ghost" id="logoutBtn">Выйти</button>
+        </div>
+        <h3>Live-матч</h3>
+        <p class="note">Публичного API для просмотра матча в реальном времени нет. Его читает захват экрана в Android-приложении (MediaProjection + OCR). Аккаунт даёт персонализацию, экран — текущую ситуацию.</p>
+      </div>
+      <div class="results">
+        <div class="card">
+          <h2>Твои частые герои <span class="hint">личный винрейт за сезон</span></h2>
+          <div id="poolList" class="sugg"></div>
         </div>
       </div>
     </div>

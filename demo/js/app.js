@@ -212,5 +212,40 @@ async function main() {
     const cls = s.signal === 'buff' ? 'buff' : s.signal === 'nerf' ? 'nerf' : '';
     $('#trendResult').innerHTML = `<div class="trend-box ${cls}"><b>${h.ru || h.name}</b>: ${s.signal === 'buff' ? '▲ баф' : s.signal === 'nerf' ? '▼ нерф' : '→ стабильно'} (${s.delta >= 0 ? '+' : ''}${s.delta.toFixed(2)} п.п. WR за неделю)<br><span class="note">${s.recent ? `WR сейчас ${(s.recent * 100).toFixed(1)}% → было ${(s.prior * 100).toFixed(1)}%` : 'мало данных (нужен live-режим)'}</span></div>`;
   };
+
+  // ---- Аккаунт ----
+  const accMsg = (t, ok = true) => { $('#accMsg').textContent = t; $('#accMsg').style.color = ok ? 'var(--mut)' : 'var(--bad)'; };
+  async function renderAccount() {
+    const st = brain.status();
+    if (!st.account) { $('#accConnect').classList.remove('hidden'); $('#accConnected').classList.add('hidden'); $('#poolList').innerHTML = '<div class="empty">Подключи аккаунт, чтобы увидеть свой пул.</div>'; return; }
+    $('#accConnect').classList.add('hidden'); $('#accConnected').classList.remove('hidden');
+    const p = st.profile || {};
+    $('#accProfile').innerHTML = `<div class="sugg-item">${p.avatar ? `<img src="${p.avatar}" alt=""/>` : '<div class="ph">👤</div>'}<div class="si-body"><div class="si-name">${p.name || 'Игрок'}</div><div class="si-meta">Уровень ${p.level || '—'} · ранг ${p.rank_level || '—'} · статистика под ранг: ${st.rank}</div></div></div>`;
+    $('#personalize').checked = brain.personalize;
+    $('#poolList').innerHTML = '<div class="empty">Загружаю личный винрейт…</div>';
+    const stats = await brain.personalHeroStats();
+    $('#poolList').innerHTML = stats.length ? stats.map((s) => {
+      const h = brain.byId(s.id) || { name: s.name, ru: s.name, head: s.icon };
+      const wr = s.wr != null ? pct(s.wr) : '—';
+      return `<div class="sugg-item">${portrait(h)}<div class="si-body"><div class="si-top"><span class="si-name">${h.ru || h.name || s.name || s.id}</span><span class="si-score">WR ${wr}</span></div><div class="si-meta">${s.tc || 0} матчей · ${s.wc || 0} побед</div><div class="bar"><i style="width:${s.wr != null ? s.wr * 100 : 50}%"></i></div></div></div>`;
+    }).join('') : '<div class="empty">Нет данных о частых героях за сезон.</div>';
+  }
+  $('#sendCode').onclick = async () => {
+    const r = $('#roleId').value.trim(), z = $('#zoneId').value.trim();
+    if (!r || !z) return accMsg('Введи Game ID и Server ID.', false);
+    accMsg('Отправляю код…');
+    try { await brain.account.sendCode(r, z); $('#vcRow').classList.remove('hidden'); accMsg('Код отправлен во внутриигровую почту (действует 5 минут).'); }
+    catch (e) { accMsg('Не удалось отправить код: ' + e.message, false); }
+  };
+  $('#loginBtn').onclick = async () => {
+    const r = $('#roleId').value.trim(), z = $('#zoneId').value.trim(), vc = $('#vc').value.trim();
+    if (!vc) return accMsg('Введи код из почты.', false);
+    accMsg('Вхожу…');
+    try { await brain.connectAccount(r, z, vc); populateDatalist(); renderStatus(); await renderAccount(); accMsg('Аккаунт подключён. Рекомендации теперь учитывают твой пул и ранг.'); }
+    catch (e) { accMsg('Ошибка входа: ' + e.message, false); }
+  };
+  $('#logoutBtn').onclick = async () => { await brain.disconnectAccount(); renderStatus(); renderAccount(); };
+  $('#personalize').onchange = (e) => { brain.personalize = e.target.checked; };
+  if (brain.restoreAccount()) { renderAccount(); }
 }
 main();

@@ -11,6 +11,7 @@ function route(url) {
   if (p === '/' || p === '/index.html') return join(ROOT, 'demo/index.html');
   if (p.startsWith('/core/')) return join(ROOT, p);
   if (p.startsWith('/data/')) return join(ROOT, p);
+  if (p.startsWith('/uikit/')) return join(ROOT, p);
   if (p.startsWith('/assets/')) return join(ROOT, 'demo', p);
   if (p.startsWith('/css/')) return join(ROOT, 'demo', p);
   if (p.startsWith('/js/')) return join(ROOT, 'demo', p);

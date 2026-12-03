@@ -1,17 +1,42 @@
 // core/index.js — COACH Brain: фасад, связывающий три слоя.
 // Демо и (позже) Android используют один и тот же контракт.
 import { ArenaClient } from './live.js';
+import { AccountClient, rankBracket } from './account.js';
 import * as E from './engine.js';
 import { applyDeltas, parsePatchNotes, detectTrendShift } from './patch.js';
 
 export class CoachBrain {
   constructor(opts = {}) {
     this.client = new ArenaClient(opts);
+    this.account = new AccountClient({ lang: opts.lang || 'ru' });
     this.rules = null; this.traits = null; this.idx = null;
     this.catalog = []; this.stats = {}; this.items = {};
     this.online = false; this.source = 'snapshot'; this.patchApplied = [];
     this.rank = opts.rank || 'mythic';
+    this.pool = []; this.personalize = false; this.profile = null;
   }
+
+  // ---- Аккаунт: персонализация под пул и ранг игрока ----
+  async connectAccount(roleId, zoneId, vc) {
+    await this.account.login(roleId, zoneId, vc);
+    return this.loadAccountData();
+  }
+  async loadAccountData() {
+    this.profile = await this.account.info();
+    const bracket = rankBracket(this.profile?.rank_level);
+    this.setRank(bracket);
+    let sid = null;
+    try { const sids = await this.account.season(); sid = sids[sids.length - 1] || sids[0] || null; } catch {}
+    try { this.pool = sid ? await this.account.frequentHeroes(sid, 15) : []; } catch { this.pool = []; }
+    this.personalize = true;
+    await this.refresh();
+    return { profile: this.profile, pool: this.pool, rank: this.rank };
+  }
+  restoreAccount() {
+    if (this.account.loadSaved()) { this.loadAccountData().catch(() => {}); return true; }
+    return false;
+  }
+  async disconnectAccount() { await this.account.logout(); this.pool = []; this.personalize = false; this.profile = null; }
 
   async init() {
     [this.rules, this.traits] = await Promise.all([
@@ -57,7 +82,7 @@ export class CoachBrain {
     await Promise.all(enemies.filter(Boolean).map(async (e) => {
       try { counters[e.id] = await this.client.counters(e.id); } catch { counters[e.id] = []; }
     }));
-    return E.counterSuggestions({ myLane, enemies, allies, catalog: this.catalog, stats: this.stats, counters, traits: this.traits, rules: this.rules, idx: this.idx });
+    return E.counterSuggestions({ myLane, enemies, allies, catalog: this.catalog, stats: this.stats, counters, traits: this.traits, rules: this.rules, idx: this.idx, pool: this.personalize ? this.pool : [] });
   }
 
   // Баны под мою роль/линию.
@@ -87,7 +112,17 @@ export class CoachBrain {
     try { return detectTrendShift(await this.client.trends(heroId, '30')); } catch { return { delta: 0, signal: 'stable' }; }
   }
 
+  // Личный винрейт по героям пула (для панели аккаунта).
+  async personalHeroStats() {
+    const out = [];
+    for (const p of this.pool.slice(0, 10)) {
+      try { const s = await this.account.matchesByHero(p.id); out.push({ ...p, wr: s.wr, tc: s.tc || p.tc, wc: s.wc || p.wc }); }
+      catch { out.push({ ...p, wr: p.tc ? p.wc / p.tc : null }); }
+    }
+    return out;
+  }
+
   status() {
-    return { online: this.online, source: this.source, fetchedAt: this.fetchedAt, heroes: this.catalog.length, rank: this.rank, patchApplied: this.patchApplied.length };
+    return { online: this.online, source: this.source, fetchedAt: this.fetchedAt, heroes: this.catalog.length, rank: this.rank, patchApplied: this.patchApplied.length, account: this.account.connected, personalize: this.personalize, profile: this.profile };
   }
 }
