@@ -1,6 +1,9 @@
 package com.moba5v5.coach.engine
 
 import com.moba5v5.coach.data.*
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -292,6 +295,25 @@ class CoachEngine(private val repo: DataRepository) {
         val items = solveBuild(hero, emptyList(), GameState(), builds).items.mapNotNull { it.item }  // все 6 предметов сборки
         val rec = recommendEmblemSpell(hero, repo.effectiveKit(hero), emptyMap())
         return PrepResult(hero, lane, "computed", top?.emblem ?: rec.first, top?.spell ?: rec.second, top?.win ?: 0.0, talents, items, top?.emblemIcon ?: "", top?.spellIcon ?: "")
+    }
+
+    // ---- ФАН по линиям: сборка героя на КАЖДОЙ линии, кроме основной (живая статистика) ----
+    // Основная линия — где у героя больше всего сборок (сумма пика). Остальные четыре — фан.
+    suspend fun lanePlans(heroId: String): LanePlans? {
+        val hero = repo.byId(heroId) ?: return null
+        val per = coroutineScope { LANES_ALL.map { lane -> async { lane to repo.builds(heroId, lane) } }.awaitAll() }
+        val weight = per.associate { it.first to it.second.sumOf { b -> b.pick } }
+        val main = if (weight.values.any { it > 0 }) weight.maxByOrNull { it.value }!!.key else (hero.lanes.firstOrNull() ?: "gold")
+        val emblems = repo.emblems()
+        val fan = per.filter { it.first != main }.map { (lane, builds) ->
+            val top = builds.maxByOrNull { it.pick }
+            if (top == null) LaneBuild(lane, true, 0.0, 0.0, null, "", null, "", emptyList(), emptyList())
+            else LaneBuild(lane, false, top.win, top.pick, top.emblem, top.emblemIcon, top.spell, top.spellIcon,
+                top.talents.map { id -> val e = emblems[id]; Talent(id, e?.name ?: "талант $id", e?.icon ?: "", e?.tier ?: 0, e?.desc ?: "") }
+                    .sortedBy { if (it.tier == 0) 9 else it.tier },
+                top.equipid.mapNotNull { repo.items[it] })
+        }
+        return LanePlans(hero, main, fan)
     }
 
     // ---- ФАН-сборки: офф-роли, ВЫЧИСЛЯЕМЫЕ из кита героя + ситуативно под врагов ----

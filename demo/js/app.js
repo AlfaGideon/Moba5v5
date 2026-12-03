@@ -4,7 +4,7 @@ import { norm } from '/core/engine.js';
 const $ = (s) => document.querySelector(s);
 const brain = new CoachBrain({ lang: 'ru', rank: 'mythic', days: '7' });
 
-const LANES = [['exp', 'EXP'], ['gold', 'Gold'], ['mid', 'Mid'], ['jungle', 'Лес'], ['roam', 'Роум']];
+const LANES = [['exp', 'Экспа'], ['gold', 'Голд'], ['mid', 'Мид'], ['jungle', 'Лес'], ['roam', 'Роум']];
 const state = {
   myLanes: ['gold'], enemies: [null, null, null, null, null], allies: [null, null, null, null],
   buildEnemies: [null, null, null, null, null], funEnemies: [null, null, null, null, null], myHero: null,
@@ -157,19 +157,22 @@ async function renderPrepPool() {
 }
 
 // ---------- фан ----------
+// Фан = сборки героя на НЕ основных линиях (по живой статистике каждой линии).
 async function renderFun(heroId) {
-  const list = brain.fun(heroId, { enemies: state.funEnemies.filter(Boolean), gameState: state.gameState });
-  // Эмблема и таланты — те же, что в подготовке героя (от статистики + кит героя).
-  const p = await brain.prep(heroId).catch(() => null);
-  const head = p ? `<div class="fun-kit"><div class="pc-row"><span class="es-chip">${tiny(p.emblemIcon)}<b>Эмблема:</b> ${esc(p.emblem || '—')}</span> <span class="es-chip">${tiny(p.spellIcon)}<b>Заклинание:</b> ${esc(p.spell || '—')}</span></div><div class="talents-row">${talentChips(p.talents)}</div></div>` : '';
-  if (!list.length) { $('#funList').innerHTML = head + '<div class="empty">Для этого героя нет подходящих фан-направлений (кит не позволяет).</div>'; return; }
-  $('#funList').innerHTML = head + list.map((f) => {
-    const items = f.items.map((e, i) => prepItem(e.item, i)).join('');
-    return `<div class="fun-card"><div class="fun-head"><span class="fun-emoji">${f.theme.emoji}</span><b>${esc(f.theme.ru)}</b><span class="fun-rating">${'★'.repeat(f.fun)}</span></div>
-      <p class="note">${esc(f.theme.desc)}</p>
-      <div class="prep-items">${items}</div>
-      <div class="fun-meta"><span class="reason live">Заклинание: ${esc(f.spell)}</span><span class="reason">Когда: ${esc(f.viability)}</span><span class="reason">Против: ${esc(f.against)}</span></div></div>`;
-  }).join('');
+  $('#funList').innerHTML = '<div class="empty">Смотрю сборки по линиям…</div>';
+  const plans = await brain.lanePlans(heroId).catch(() => null);
+  if (!plans) { $('#funList').innerHTML = '<div class="empty">Герой не найден или нет данных.</div>'; return; }
+  const mainRu = (LANES.find(([id]) => id === plans.main) || [])[1] || plans.main;
+  const head = `<div class="fun-kit"><span class="reason live">Основная линия: ${esc(mainRu)}</span> <span class="note">Ниже — сборки героя на остальных четырёх линиях.</span></div>`;
+  $('#funList').innerHTML = head + plans.fan.map(funLaneCard).join('');
+}
+function funLaneCard(f) {
+  const ru = (LANES.find(([id]) => id === f.lane) || [])[1] || f.lane;
+  if (f.empty) return `<div class="fun-card"><div class="fun-head"><b>${esc(ru)}</b></div><p class="note">По этой линии в статистике почти нет игр — готовой сборки нет.</p></div>`;
+  return `<div class="fun-card"><div class="fun-head"><b>${esc(ru)}</b><span class="fun-rating">винрейт ${pct(f.win)} · пик ${pct(f.pick)}</span></div>
+    <div class="pc-row"><span class="es-chip">${tiny(f.emblemIcon)}<b>Эмблема:</b> ${esc(f.emblem || '—')}</span> <span class="es-chip">${tiny(f.spellIcon)}<b>Заклинание:</b> ${esc(f.spell || '—')}</span></div>
+    <div class="talents-row">${talentChips(f.talents)}</div>
+    <div class="prep-items">${f.items.map((it, i) => prepItem(it, i)).join('')}</div></div>`;
 }
 
 // ---------- карта / макро ----------
