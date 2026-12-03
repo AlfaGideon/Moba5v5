@@ -55,6 +55,24 @@
             android:layout_height="wrap_content"
             android:layout_marginTop="8dp"
             android:orientation="horizontal" />
+        <Button
+            android:id="@+id/generalistBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_chip"
+            android:text="@string/generalist"
+            android:textColor="@color/coach_txt"
+            android:textSize="12sp" />
+        <CheckBox
+            android:id="@+id/ownedOnly"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:buttonTint="@color/coach_gold"
+            android:text="@string/owned_only"
+            android:textColor="@color/coach_mut"
+            android:textSize="13sp" />
 
         <EditText
             android:id="@+id/myHero"
@@ -164,6 +182,54 @@
             android:layout_marginTop="8dp"
             android:textColor="@color/coach_mut"
             android:textSize="12sp" />
+
+        <Button
+            android:id="@+id/dashBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="10dp"
+            android:background="@drawable/bg_card"
+            android:text="@string/dashboard"
+            android:textColor="@color/coach_gold2"
+            android:visibility="gone" />
+        <LinearLayout
+            android:id="@+id/dashContainer"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:orientation="vertical" />
+
+        <TextView
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="18dp"
+            android:text="@string/owned_title"
+            android:textColor="@color/coach_gold2"
+            android:textSize="14sp" />
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="4dp"
+            android:text="@string/owned_hint"
+            android:textColor="@color/coach_mut"
+            android:textSize="11sp" />
+        <EditText
+            android:id="@+id/ownedSearch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_input"
+            android:hint="@string/owned_search"
+            android:inputType="text"
+            android:padding="12dp"
+            android:textColor="@color/coach_txt"
+            android:textColorHint="@color/coach_mut" />
+        <LinearLayout
+            android:id="@+id/ownedList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="6dp"
+            android:orientation="vertical" />
 
         <TextView
             android:layout_width="match_parent"

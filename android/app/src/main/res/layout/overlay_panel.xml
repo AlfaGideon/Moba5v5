@@ -61,6 +61,34 @@
             android:textColor="@color/coach_txt"
             android:textSize="11sp" />
         <Button
+            android:id="@+id/tabPrep"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:background="@drawable/bg_chip"
+            android:text="@string/tab_prep"
+            android:textColor="@color/coach_txt"
+            android:textSize="11sp" />
+    </LinearLayout>
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="horizontal"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:paddingBottom="8dp">
+        <Button
+            android:id="@+id/tabFun"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="4dp"
+            android:layout_weight="1"
+            android:background="@drawable/bg_chip"
+            android:text="@string/tab_fun"
+            android:textColor="@color/coach_txt"
+            android:textSize="11sp" />
+        <Button
             android:id="@+id/tabMap"
             android:layout_width="0dp"
             android:layout_height="wrap_content"

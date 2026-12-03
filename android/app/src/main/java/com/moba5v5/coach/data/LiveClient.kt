@@ -83,12 +83,30 @@ class LiveClient {
         return (0 until arr.length()).mapNotNull {
             val b = arr.getJSONObject(it)
             val eq = b.optJSONArray("equipid")?.let { a -> (0 until a.length()).map { i -> a.getInt(i).toString() } } ?: emptyList()
-            if (eq.isEmpty()) null else LiveBuild(
-                eq, b.optDouble("build_win_rate", 0.0), b.optDouble("build_pick_rate", 0.0),
-                b.optJSONObject("emblem")?.optJSONObject("data")?.optString("emblemname"),
-                b.optJSONObject("battleskill")?.optJSONObject("data")?.optJSONObject("__data")?.optString("skillname")
-            )
+            if (eq.isEmpty()) null else {
+                val emData = b.optJSONObject("emblem")?.optJSONObject("data")
+                val talents = b.optJSONArray("new_rune_skill")?.let { a -> (0 until a.length()).map { i -> a.get(i).toString() } } ?: emptyList()
+                LiveBuild(
+                    eq, b.optDouble("build_win_rate", 0.0), b.optDouble("build_pick_rate", 0.0),
+                    emData?.optString("emblemname")?.ifEmpty { emData.optJSONObject("emblemattr")?.optString("emblemname") },
+                    b.optJSONObject("battleskill")?.optJSONObject("data")?.optJSONObject("__data")?.optString("skillname"),
+                    emData?.optString("emblemid")?.ifEmpty { b.optString("runeid") } ?: "",
+                    talents
+                )
+            }
         }
+    }
+
+    // Каталог эмблем/талантов: id → имя/описание (вкладка «Подготовка»).
+    suspend fun emblems(): Map<String, Emblem> {
+        val out = HashMap<String, Emblem>()
+        for (d in recData(get("/academy/emblems", mapOf("size" to "200")))) {
+            val sk = d.optJSONObject("emblemskill") ?: d
+            val id = sk.optString("skillid").ifEmpty { d.optString("giftid") }
+            if (id.isEmpty()) continue
+            out[id] = Emblem(id, sk.optString("skillname").ifEmpty { d.optString("emblemname") }, sk.optString("skilldesc_text").ifEmpty { sk.optString("skilldesc") })
+        }
+        return out
     }
 
     companion object {

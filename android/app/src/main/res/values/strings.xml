@@ -4,7 +4,15 @@
     <string name="tagline">умный ассистент Mobile Legends</string>
     <string name="start">Запустить COACH</string>
     <string name="stop">Остановить</string>
-    <string name="role">Твоя позиция</string>
+    <string name="role">Твои позиции (можно несколько)</string>
+    <string name="generalist">Генералист — все роли</string>
+    <string name="owned_only">Только купленные герои</string>
+    <string name="owned_title">Купленные герои</string>
+    <string name="owned_hint">API не отдаёт покупки: отметь своих героев вручную (частые герои добавляются автоматически)</string>
+    <string name="owned_search">Поиск героя…</string>
+    <string name="dashboard">Все данные аккаунта</string>
+    <string name="tab_prep">Подготовка</string>
+    <string name="tab_fun">Фан</string>
     <string name="account">Аккаунт Moonton</string>
     <string name="game_id">Game ID (role_id)</string>
     <string name="server_id">Server ID (zone_id)</string>

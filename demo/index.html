@@ -34,6 +34,9 @@
 <nav class="tabs">
   <button class="tab active" data-tab="draft">🎯 Драфт</button>
   <button class="tab" data-tab="build">🛠 Сборка</button>
+  <button class="tab" data-tab="prep">📋 Подготовка</button>
+  <button class="tab" data-tab="fun">🎉 Фан</button>
+  <button class="tab" data-tab="map">🗺 Карта</button>
   <button class="tab" data-tab="patch">📈 Патч</button>
   <button class="tab" data-tab="account">👤 Аккаунт</button>
   <button class="tab" data-tab="how">🧠 Как это работает</button>
@@ -44,22 +47,24 @@
   <section class="panel active" id="tab-draft">
     <div class="cols">
       <div class="setup card">
-        <h2>Твоя позиция</h2>
+        <h2>Твои роли <span class="hint">можно несколько</span></h2>
         <div class="lane-row" id="laneRow"></div>
+        <button class="ghost wide" id="generalistBtn">🌐 Генералист (все роли)</button>
+        <label class="toggle"><input type="checkbox" id="ownedOnly" /> Только купленные герои</label>
         <h2>Враги <span class="hint">кого забанили/запикали</span></h2>
         <div class="slots" id="enemySlots"></div>
         <h2>Союзники <span class="hint">необязательно</span></h2>
         <div class="slots" id="allySlots"></div>
         <button class="primary" id="calcDraft">Рассчитать контрпики и баны</button>
-        <button class="ghost" id="sampleDraft">Пример драфта</button>
+        <button class="ghost wide" id="sampleDraft">Пример драфта</button>
       </div>
       <div class="results">
         <div class="card">
-          <h2>Контрпики <span class="hint">механики × данные Moonton × мета</span></h2>
+          <h2>Контрпики <span class="hint">механики × данные Moonton × мета × твой пул</span></h2>
           <div id="counterList" class="sugg"></div>
         </div>
         <div class="card">
-          <h2>Баны под твою линию</h2>
+          <h2>Баны под твои роли</h2>
           <div id="banList" class="sugg"></div>
         </div>
       </div>
@@ -75,18 +80,12 @@
         <h2>Вражеская команда</h2>
         <div class="slots" id="buildEnemySlots"></div>
         <h2>Состояние игры</h2>
-        <label class="slider">Минута: <b id="minuteVal">10</b>
-          <input type="range" id="minute" min="1" max="25" value="10" />
-        </label>
-        <label class="slider">Золото: <b id="goldVal">равно</b>
-          <input type="range" id="gold" min="-5000" max="5000" step="500" value="0" />
-        </label>
-        <label class="slider">Раскормлен враг:
-          <select id="fedEnemy"><option value="">нет</option></select>
-        </label>
+        <label class="slider">Минута: <b id="minuteVal">10</b><input type="range" id="minute" min="1" max="25" value="10" /></label>
+        <label class="slider">Золото: <b id="goldVal">равно</b><input type="range" id="gold" min="-5000" max="5000" step="500" value="0" /></label>
+        <label class="slider">Раскормлен враг:<select id="fedEnemy"><option value="">нет</option></select></label>
         <button class="primary" id="calcBuild">Пересчитать сборку</button>
-        <button class="ghost" id="sampleBuild">Пример матча</button>
-        <p class="note">Меняй врагов и состояние — сборка пересчитывается под матч, а не берётся из списка.</p>
+        <button class="ghost wide" id="sampleBuild">Пример матча</button>
+        <p class="note">Меняй врагов и состояние — сборка пересчитывается под матч.</p>
       </div>
       <div class="results">
         <div class="card">
@@ -99,34 +98,84 @@
     </div>
   </section>
 
+  <!-- ПОДГОТОВКА -->
+  <section class="panel" id="tab-prep">
+    <div class="cols">
+      <div class="setup card">
+        <h2>Подготовка героя до матча</h2>
+        <p class="note">Собери эмблемы, таланты, заклинание и ядро сборки заранее — чтобы не тратить время в матче. Данные — из живых сборок топов текущего патча.</p>
+        <input class="hero-input" id="prepHero" list="heroList" placeholder="герой для подготовки" />
+        <button class="primary" id="prepBtn">Подготовить</button>
+        <button class="ghost wide" id="prepPoolBtn">Подготовить весь мой пул</button>
+      </div>
+      <div class="results">
+        <div class="card">
+          <h2>Карточки подготовки <span class="hint">эмблема · таланты · заклинание · ядро</span></h2>
+          <div id="prepList" class="prep"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ФАН -->
+  <section class="panel" id="tab-fun">
+    <div class="cols">
+      <div class="setup card">
+        <h2>Фан-сборки 🎉</h2>
+        <p class="note">Необычные, но рабочие билды под конкретные комбинации. Например, Аамон в роум «на лечение» (дренаж-танк) или танк в урон. Каждая сборка объясняет, когда и против кого она зайдёт.</p>
+        <input class="hero-input" id="funHero" list="heroList" placeholder="герой" />
+        <button class="primary" id="funBtn">Сгенерировать фан-сборки</button>
+        <button class="ghost wide" id="funRandomBtn">🎲 Случайный герой</button>
+      </div>
+      <div class="results">
+        <div class="card">
+          <h2>Весёлые сборки <span class="hint">с условиями жизнеспособности</span></h2>
+          <div id="funList" class="fun"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- КАРТА -->
+  <section class="panel" id="tab-map">
+    <div class="cols">
+      <div class="setup card">
+        <h2>Макро и ротации 🗺</h2>
+        <p class="note">В APK эта вкладка работает поверх игры: захват экрана определяет минуту матча и фазу, а подсказки обновляются сами. Здесь — ручной режим.</p>
+        <label class="slider">Минута матча: <b id="mapMinuteVal">10</b><input type="range" id="mapMinute" min="0" max="25" value="10" /></label>
+        <div class="note" id="mapPhase"></div>
+      </div>
+      <div class="results">
+        <div class="card">
+          <h2>Что делать сейчас <span class="hint">объекты · ротации · вижн</span></h2>
+          <div id="mapTips" class="prep"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
   <!-- ПАТЧ -->
   <section class="panel" id="tab-patch">
     <div class="cols">
       <div class="setup card">
         <h2>Реакция на патч</h2>
-        <p class="note">Движок реагирует на патчи двумя путями: (1) тренды винрейта показывают баф/нерф из реальных данных; (2) патчноуты парсятся в дельты для мгновенной реакции.</p>
+        <p class="note">(1) Тренды винрейта показывают баф/нерф из реальных данных; (2) патчноуты парсятся в дельты для мгновенной реакции.</p>
         <h3>Детектор по трендам</h3>
-        <div class="row">
-          <input class="hero-input" id="trendHero" list="heroList" placeholder="герой" />
-          <button class="ghost" id="trendBtn">Проверить тренд</button>
-        </div>
+        <div class="row"><input class="hero-input" id="trendHero" list="heroList" placeholder="герой" /><button class="ghost" id="trendBtn">Проверить тренд</button></div>
         <div id="trendResult"></div>
         <h3>Парсер патчноутов</h3>
         <textarea id="patchText" rows="6" placeholder="Вставь текст патчноута…"></textarea>
         <div class="row">
-          <button class="ghost" id="samplePatch">Пример патчноута</button>
+          <button class="ghost" id="samplePatch">Пример</button>
           <button class="ghost" id="parsePatch">Разобрать</button>
-          <button class="primary" id="applyPatch">Применить дельты</button>
+          <button class="primary" id="applyPatch">Применить</button>
           <button class="ghost" id="resetPatch">Сбросить</button>
         </div>
         <div id="deltaList"></div>
       </div>
       <div class="results">
-        <div class="card">
-          <h2>Что изменилось</h2>
-          <div id="patchImpact" class="sugg"></div>
-          <p class="note">После применения дельт вернись во вкладку «Драфт» — рекомендации пересчитаются с учётом бафов/нерфов.</p>
-        </div>
+        <div class="card"><h2>Что изменилось</h2><div id="patchImpact" class="sugg"></div>
+          <p class="note">После применения дельт вернись в «Драфт» — рекомендации пересчитаются.</p></div>
       </div>
     </div>
   </section>
@@ -135,31 +184,38 @@
   <section class="panel" id="tab-account">
     <div class="cols">
       <div class="setup card">
-        <h2>Подключение аккаунта Moonton</h2>
-        <p class="note">Вход через официальный код во внутриигровой почте — без пароля. COACH получит твой ранг, частых героев и личный винрейт, чтобы давать рекомендации под тебя.</p>
+        <h2>Аккаунт Moonton</h2>
+        <p class="note">Вход через код во внутриигровой почте — без пароля. Дашборд показывает все параметры, которые отдаёт API аккаунта.</p>
         <div id="accConnect">
-          <label class="slider">Game ID (role_id)<input class="hero-input" id="roleId" placeholder="например, 123456789" /></label>
-          <label class="slider">Server ID (zone_id)<input class="hero-input" id="zoneId" placeholder="например, 5001" /></label>
-          <button class="ghost" id="sendCode">Отправить код в игру</button>
+          <label class="slider">Game ID (role_id)<input class="hero-input" id="roleId" placeholder="123456789" /></label>
+          <label class="slider">Server ID (zone_id)<input class="hero-input" id="zoneId" placeholder="5001" /></label>
+          <button class="ghost wide" id="sendCode">Отправить код в игру</button>
           <div id="vcRow" class="hidden">
-            <label class="slider">Код из внутриигровой почты<input class="hero-input" id="vc" placeholder="6 цифр" /></label>
+            <label class="slider">Код из почты<input class="hero-input" id="vc" placeholder="код" /></label>
             <button class="primary" id="loginBtn">Войти</button>
           </div>
           <p class="note" id="accMsg"></p>
         </div>
         <div id="accConnected" class="hidden">
           <div id="accProfile"></div>
-          <label class="slider"><input type="checkbox" id="personalize" checked /> Учитывать мой пул героев в рекомендациях</label>
-          <button class="ghost" id="logoutBtn">Выйти</button>
+          <label class="toggle"><input type="checkbox" id="personalize" checked /> Учитывать мой пул в рекомендациях</label>
+          <button class="ghost wide" id="refreshDash">⟳ Обновить дашборд</button>
+          <button class="ghost wide" id="logoutBtn">Выйти</button>
         </div>
-        <h3>Live-матч</h3>
-        <p class="note">Публичного API для просмотра матча в реальном времени нет. Его читает захват экрана в Android-приложении (MediaProjection + OCR). Аккаунт даёт персонализацию, экран — текущую ситуацию.</p>
+        <h3>Мои герои (купленные)</h3>
+        <p class="note">API не отдаёт статус покупки, поэтому список строится из сыгранных героев + твоих отметок. Отметь купленных — пики будут только из них.</p>
+        <input class="hero-input" id="ownedSearch" placeholder="поиск героя…" />
+        <div class="note" id="ownedCount"></div>
+        <div id="ownedGrid" class="owned-grid"></div>
       </div>
-      <div class="results">
-        <div class="card">
-          <h2>Твои частые герои <span class="hint">личный винрейт за сезон</span></h2>
-          <div id="poolList" class="sugg"></div>
-        </div>
+      <div class="results" id="dashboard">
+        <div class="card"><h2>Профиль</h2><div id="dashProfile"></div></div>
+        <div class="card"><h2>Статистика</h2><div id="dashStats"></div></div>
+        <div class="card"><h2>Сезон</h2><div id="dashSeason"></div></div>
+        <div class="card"><h2>Частые герои</h2><div id="dashFrequent" class="sugg"></div></div>
+        <div class="card"><h2>Последние матчи</h2><div id="dashMatches"></div></div>
+        <div class="card"><h2>Друзья</h2><div id="dashFriends"></div></div>
+        <div class="card"><h2>Приватность</h2><div id="dashPrivacy"></div></div>
       </div>
     </div>
   </section>
@@ -167,33 +223,31 @@
   <!-- КАК ЭТО РАБОТАЕТ -->
   <section class="panel" id="tab-how">
     <div class="card how">
+      <h2>Как пользоваться COACH — по шагам</h2>
+      <ol class="steps">
+        <li><b>Подключи аккаунт</b> (вкладка Аккаунт): Game ID + Server ID → код из внутриигровой почты. COACH узнает твой ранг, частых героев и личный винрейт.</li>
+        <li><b>Отметь купленных героев</b> там же — чтобы пики предлагались только из доступных тебе.</li>
+        <li><b>Выбери роли</b> (вкладка Драфт): одну, несколько или «Генералист» (все роли).</li>
+        <li><b>Подготовь героев заранее</b> (вкладка Подготовка): эмблемы, таланты, заклинание и ядро сборки — до матча.</li>
+        <li><b>В драфте</b> укажи врагов/союзников → получи контрпики и баны под твои роли, пул и купленных.</li>
+        <li><b>В матче</b> сборка пересчитывается под состав врага и состояние игры (вкладка Сборка / оверлей).</li>
+        <li><b>Для веселья</b> — вкладка Фан: необычные, но рабочие сборки под комбинации.</li>
+      </ol>
       <h2>Почему это не захардкоженные таблицы</h2>
       <div class="layers">
-        <div class="layer l1"><b>Слой 1 · Живые данные</b><p>Официальная статистика Moonton: винрейт/пикрейт/банрейт по рангам, контрпики из реальных матчей, сборки топов, каталог предметов, тренды по дням. Обновляется само, кэшируется, работает офлайн из снимка.</p></div>
-        <div class="layer l2"><b>Слой 2 · Механики</b><p>Не «X контрит Y», а свойства кита (рывок, хил, подавление, истинный урон…) и законы взаимодействия (антихил бьёт хил, подавление бьёт мобильность…). Это физика игры — она не меняется от патча. Меняется только при реворке, тогда обновляется через патч-пайплайн.</p></div>
-        <div class="layer l3"><b>Слой 3 · Решатель</b><p>Вычисляет контрпики, баны и сборку под конкретный матч из слоёв 1+2. Сборка = живое ядро топов + адаптация flex-слотов под профиль угроз врага и состояние игры. Каждая рекомендация объясняется.</p></div>
+        <div class="layer l1"><b>Слой 1 · Живые данные</b><p>Официальная статистика Moonton: винрейт/пикрейт/банрейт, контры из матчей, сборки топов, каталог предметов, тренды. Обновляется само, кэш + офлайн.</p></div>
+        <div class="layer l2"><b>Слой 2 · Механики</b><p>Свойства китов + законы взаимодействия (антихил бьёт хил, подавление бьёт мобильность…). Стабильная «физика», не пары контрпиков.</p></div>
+        <div class="layer l3"><b>Слой 3 · Решатель</b><p>Вычисляет контрпики/баны/сборку под матч. Сборка = живое ядро топов + адаптация под угрозы. Каждая рекомендация объясняется.</p></div>
       </div>
-      <h3>Источники данных</h3>
-      <ul>
-        <li>Официальный рейтинг Moonton (mobilelegends.com/rank) через открытый API Rone Arena (CORS открыт).</li>
-        <li>Контры и синергии — из миллионов реальных матчей, пересчитываются каждый патч.</li>
-        <li>Сборки топов с винрейтом — что реально работает в текущем патче.</li>
-        <li>Эффекты предметов парсятся из живых описаний в рантайме.</li>
-      </ul>
-      <h3>Новые герои</h3>
-      <p>Герои, которых нет в слое механик (например, свежие релизы), работают через живые данные Moonton + средний профиль роли. Ничего не ломается и не требует ручного добавления.</p>
-      <h3>Дальше</h3>
-      <p>Этот же движок переносится в Kotlin для Android-приложения: плавающий виджет поверх игры, захват экрана (MediaProjection), OCR/распознавание и те же рекомендации в реальном времени.</p>
+      <h3>Про онлайн-матч и купленных героев</h3>
+      <p>Публичного API просмотра матча в реальном времени нет — текущую ситуацию читает захват экрана в Android-приложении. Статус покупки героев API тоже не отдаёт — список купленных строится из сыгранных + твоих отметок.</p>
     </div>
   </section>
 </main>
 
 <datalist id="heroList"></datalist>
 
-<!-- Плавающий виджет (тизер оверлея) -->
-<div id="bubble" class="bubble" title="COACH">
-  <img src="/assets/logo-128.png" alt="" />
-</div>
+<div id="bubble" class="bubble" title="COACH"><img src="/assets/logo-128.png" alt="" /></div>
 <div id="bubblePanel" class="bubble-panel hidden">
   <div class="bp-head"><img src="/assets/logo-128.png" alt="" /><b>COACH</b><button id="bpClose">✕</button></div>
   <div id="bpBody" class="bp-body">Рассчитай драфт или сборку — подсказка появится здесь.</div>

@@ -93,8 +93,22 @@ export class ArenaClient {
       win: b.build_win_rate || 0,
       pick: b.build_pick_rate || 0,
       emblem: b.emblem?.data?.emblemname || b.emblem?.data?.emblemattr?.emblemname || null,
+      emblemId: b.emblem?.data?.emblemid || b.runeid || null,
+      talents: b.new_rune_skill || [],
       spell: b.battleskill?.data?.__data?.skillname || null,
     })).filter((b) => b.equipid.length);
+  }
+
+  // Каталог эмблем/талантов: id → имя (для вкладки Подготовка).
+  async emblems() {
+    const recs = await this._get('/academy/emblems', { size: 200 }, 'items');
+    const map = {};
+    for (const d of recs) {
+      const sk = d.emblemskill || d;
+      const id = sk.skillid || d.giftid;
+      if (id) map[id] = { name: sk.skillname || d.emblemname, desc: sk.skilldesc_text || sk.skilldesc || '', icon: sk.skillicon || '' };
+    }
+    return map;
   }
 
   // Каталог предметов с эффектами, распарсенными из описаний.

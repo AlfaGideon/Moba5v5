@@ -46,7 +46,8 @@ class OverlayService : Service() {
     private val analyzer = ScreenAnalyzer()
     private var capture: ScreenCaptureManager? = null
 
-    private var myLane = "gold"
+    private var myLanes: List<String> = listOf("gold")
+    private var ownedOnly = false
     private var myHeroName = ""
     private var tab = "draft"
     private var minute = 0
@@ -64,7 +65,9 @@ class OverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         startForegroundNotif()
-        myLane = intent?.getStringExtra("lane") ?: "gold"
+        myLanes = intent?.getStringArrayListExtra("lanes")?.takeIf { it.isNotEmpty() }
+            ?: listOf(intent?.getStringExtra("lane") ?: "gold")
+        ownedOnly = intent?.getBooleanExtra("ownedOnly", false) ?: false
         myHeroName = intent?.getStringExtra("hero") ?: ""
         val resultCode = intent?.getIntExtra("resultCode", Activity.RESULT_CANCELED) ?: Activity.RESULT_CANCELED
         @Suppress("DEPRECATION")
@@ -142,6 +145,8 @@ class OverlayService : Service() {
         p.findViewById<Button>(R.id.panelClose).setOnClickListener { togglePanel() }
         p.findViewById<Button>(R.id.tabDraft).setOnClickListener { tab = "draft"; renderTips() }
         p.findViewById<Button>(R.id.tabBuild).setOnClickListener { tab = "build"; renderTips() }
+        p.findViewById<Button>(R.id.tabPrep).setOnClickListener { tab = "prep"; renderTips() }
+        p.findViewById<Button>(R.id.tabFun).setOnClickListener { tab = "fun"; renderTips() }
         p.findViewById<Button>(R.id.tabMap).setOnClickListener { tab = "map"; renderTips() }
         wm.addView(p, pp)
         panel = p; panelVisible = true
@@ -155,24 +160,56 @@ class OverlayService : Service() {
         addTip(container, "Статус", "${if (repo.online) "LIVE" else "офлайн-снимок"} · ${repo.catalog.size} героев · фаза: $phase · ${minute} мин", R.color.coach_mut)
         when (tab) {
             "draft" -> {
-                val bans = engine.banSuggestions(myLane).take(4)
-                addTip(container, "Баны под линию $myLane", "", R.color.coach_gold2)
+                val app = application as CoachApp
+                val laneLabel = if (myLanes.contains("all")) "все роли (генералист)" else myLanes.joinToString("+")
+                val bans = engine.banSuggestions(myLanes).take(4)
+                addTip(container, "Баны под роли: $laneLabel", "", R.color.coach_gold2)
                 bans.forEach { addTip(container, "⛔ ${it.hero.ru.ifEmpty { it.hero.name }}", it.reasons.joinToString("; "), R.color.coach_txt) }
                 scope.launch {
-                    val picks = engine.counterSuggestions(myLane, emptyList(), emptyList(), emptyMap(), (application as CoachApp).pool)
-                    picks.take(4).forEach { addTip(container, "★ ${it.hero.ru.ifEmpty { it.hero.name }}", it.reasons.joinToString("; "), R.color.coach_txt) }
+                    val owned = app.account.ownedIds()
+                    val picks = engine.counterSuggestions(myLanes, emptyList(), emptyList(), emptyMap(), app.pool, owned, ownedOnly)
+                    picks.take(4).forEach {
+                        val mark = if (!it.owned) " 🔒" else ""
+                        addTip(container, "★ ${it.hero.ru.ifEmpty { it.hero.name }}$mark", it.reasons.joinToString("; "), R.color.coach_txt)
+                    }
                 }
             }
             "build" -> {
                 val hero = repo.catalog.firstOrNull { it.ru.equals(myHeroName, true) || it.name.equals(myHeroName, true) }
                 if (hero == null) { addTip(container, "Сборка", "Укажи своего героя в приложении COACH.", R.color.coach_mut); return }
                 scope.launch {
-                    val lane = hero.lanes.firstOrNull() ?: myLane
+                    val lane = hero.lanes.firstOrNull() ?: myLanes.firstOrNull() ?: "gold"
                     val builds = repo.builds(hero.id, lane)
                     val res = engine.solveBuild(hero, emptyList(), GameState(minute = if (minute > 0) minute else 10), builds)
                     addTip(container, "Сборка: ${hero.ru.ifEmpty { hero.name }} (${res.source})", "", R.color.coach_gold2)
                     res.items.forEachIndexed { i, e -> addTip(container, "${i + 1}. ${e.item?.ru ?: e.item?.name ?: "—"}", e.reason, R.color.coach_txt) }
                     if (res.spell != null) addTip(container, "Заклинание", res.spell, R.color.coach_mut)
+                }
+            }
+            "prep" -> {
+                val hero = repo.catalog.firstOrNull { it.ru.equals(myHeroName, true) || it.name.equals(myHeroName, true) }
+                if (hero == null) { addTip(container, "Подготовка", "Укажи своего героя в приложении COACH — эмблема, таланты и заклинание до матча.", R.color.coach_mut); return }
+                scope.launch {
+                    val p = engine.prep(hero.id)
+                    if (p == null) { addTip(container, "Подготовка", "Герой не найден.", R.color.coach_mut); return@launch }
+                    addTip(container, "Подготовка: ${hero.ru.ifEmpty { hero.name }} (${p.source})", "", R.color.coach_gold2)
+                    if (p.emblem != null) addTip(container, "Эмблема", p.emblem, R.color.coach_txt)
+                    if (p.talents.isNotEmpty()) addTip(container, "Таланты", p.talents.joinToString(" · "), R.color.coach_txt)
+                    if (p.spell != null) addTip(container, "Заклинание", p.spell, R.color.coach_txt)
+                    if (p.win > 0) addTip(container, "WR сборки", "${"%.1f".format(p.win * 100)}%", R.color.coach_mut)
+                    p.items.forEachIndexed { i, it -> addTip(container, "ядро ${i + 1}: ${it.ru.ifEmpty { it.name }}", "", R.color.coach_txt) }
+                }
+            }
+            "fun" -> {
+                val hero = repo.catalog.firstOrNull { it.ru.equals(myHeroName, true) || it.name.equals(myHeroName, true) }
+                if (hero == null) { addTip(container, "Фан", "Укажи своего героя в приложении COACH — необычные, но рабочие сборки.", R.color.coach_mut); return }
+                val builds = engine.funBuilds(hero.id)
+                if (builds.isEmpty()) { addTip(container, "Фан", "Для этого героя нет подходящих фан-тем.", R.color.coach_mut); return }
+                for (b in builds.take(2)) {
+                    addTip(container, "${b.emoji} ${b.title} ${"★".repeat(b.funRating)}", b.desc, R.color.coach_gold2)
+                    addTip(container, "Когда зайдёт", "${b.viability} Против: ${b.against}.", R.color.coach_mut)
+                    addTip(container, "Сборка", b.items.joinToString(" · ") { it.item.ru.ifEmpty { it.item.name } }, R.color.coach_txt)
+                    addTip(container, "Заклинание", b.spell, R.color.coach_mut)
                 }
             }
             "map" -> {

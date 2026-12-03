@@ -4,6 +4,7 @@ import { ArenaClient } from './live.js';
 import { AccountClient, rankBracket } from './account.js';
 import * as E from './engine.js';
 import { applyDeltas, parsePatchNotes, detectTrendShift } from './patch.js';
+import { funBuilds } from './fun.js';
 
 export class CoachBrain {
   constructor(opts = {}) {
@@ -14,7 +15,16 @@ export class CoachBrain {
     this.online = false; this.source = 'snapshot'; this.patchApplied = [];
     this.rank = opts.rank || 'mythic';
     this.pool = []; this.personalize = false; this.profile = null;
+    this.owned = null; this.ownedOnly = false; this._emblems = null;
+    try { const o = JSON.parse(localStorage.getItem('coach:owned') || 'null'); if (Array.isArray(o)) this.owned = o; } catch {}
   }
+
+  // Купленные герои: API не отдаёт статус покупки, поэтому список строится из
+  // частых героев (сыгранные) + ручных отметок игрока. Хранится локально.
+  setOwned(ids) { this.owned = ids ? [...ids] : null; try { localStorage.setItem('coach:owned', JSON.stringify(this.owned)); } catch {} }
+  addOwned(id) { const s = new Set(this.owned || []); s.add(String(id)); this.setOwned([...s]); }
+  removeOwned(id) { if (!this.owned) return; this.setOwned(this.owned.filter((x) => String(x) !== String(id))); }
+  seedOwnedFromPool() { if (this.pool.length) this.setOwned([...new Set([...(this.owned || []), ...this.pool.map((p) => String(p.id))])]); }
 
   // ---- Аккаунт: персонализация под пул и ранг игрока ----
   async connectAccount(roleId, zoneId, vc) {
@@ -29,6 +39,7 @@ export class CoachBrain {
     try { const sids = await this.account.season(); sid = sids[sids.length - 1] || sids[0] || null; } catch {}
     try { this.pool = sid ? await this.account.frequentHeroes(sid, 15) : []; } catch { this.pool = []; }
     this.personalize = true;
+    this.seedOwnedFromPool();
     await this.refresh();
     return { profile: this.profile, pool: this.pool, rank: this.rank };
   }
@@ -76,18 +87,60 @@ export class CoachBrain {
   }
   setRank(rank) { this.rank = rank; this.client.rank = rank; }
 
-  // Контрпики под вражеский драфт.
-  async counters({ myLane, enemies = [], allies = [] }) {
+  // Контрпики под вражеский драфт (мульти-роли + купленные + пул).
+  async counters({ myLane, myLanes, enemies = [], allies = [] }) {
     const counters = {};
     await Promise.all(enemies.filter(Boolean).map(async (e) => {
       try { counters[e.id] = await this.client.counters(e.id); } catch { counters[e.id] = []; }
     }));
-    return E.counterSuggestions({ myLane, enemies, allies, catalog: this.catalog, stats: this.stats, counters, traits: this.traits, rules: this.rules, idx: this.idx, pool: this.personalize ? this.pool : [] });
+    return E.counterSuggestions({ myLane, myLanes, enemies, allies, catalog: this.catalog, stats: this.stats, counters, traits: this.traits, rules: this.rules, idx: this.idx, pool: this.personalize ? this.pool : [], owned: this.owned, ownedOnly: this.ownedOnly });
   }
 
-  // Баны под мою роль/линию.
-  bans({ myLane }) {
-    return E.banSuggestions({ myLane, catalog: this.catalog, stats: this.stats, traits: this.traits, rules: this.rules, idx: this.idx });
+  // Баны под мои роли (мульти-роли / генералист).
+  bans({ myLane, myLanes }) {
+    return E.banSuggestions({ myLane, myLanes, catalog: this.catalog, stats: this.stats, traits: this.traits, rules: this.rules, idx: this.idx });
+  }
+
+  // Подготовка героя ДО матча: эмблема, таланты, заклинание, ядро сборки.
+  async prep(heroId) {
+    const hero = this.byId(heroId); if (!hero) return null;
+    const lane = (hero.lanes && hero.lanes[0]) || 'gold';
+    let builds = []; try { builds = await this.client.builds(heroId, lane); } catch {}
+    const top = [...builds].sort((a, b) => (b.pick || 0) - (a.pick || 0))[0] || null;
+    if (!this._emblems) { try { this._emblems = await this.client.emblems(); } catch { this._emblems = {}; } }
+    const talents = (top?.talents || []).map((id) => this._emblems[id]?.name || `талант ${id}`);
+    let items = (top?.equipid || []).map((id) => this.items[id]).filter(Boolean);
+    if (!items.length) {
+      // Офлайн-фолбэк: ядро по скейлу героя, чтобы вкладка не была пустой.
+      const res = E.solveBuild({ myHero: hero, enemies: [], allies: [], gameState: {}, liveBuilds: [], items: this.items, traits: this.traits, rules: this.rules, idx: this.idx });
+      items = res.items.map((e) => e.item).filter(Boolean).slice(0, 4);
+    }
+    return {
+      hero, lane, source: top ? 'live' : 'computed',
+      emblem: top?.emblem || null, spell: top?.spell || null, win: top?.win || null,
+      talents, items,
+    };
+  }
+
+  // Фан-сборки под героя.
+  fun(heroId) {
+    const hero = this.byId(heroId); if (!hero) return [];
+    return funBuilds(hero, { traits: this.traits, rules: this.rules, idx: this.idx, items: this.items });
+  }
+
+  // Полный дашборд аккаунта: все параметры, которые отдаёт API.
+  async accountDashboard() {
+    const a = this.account;
+    const grab = async (fn) => { try { return await fn(); } catch (e) { return { error: e.message }; } };
+    const sids = await grab(() => a.season());
+    const sid = Array.isArray(sids) ? (sids[sids.length - 1] || sids[0]) : null;
+    const [info, stats, frequent, matches, friends, privacy] = await Promise.all([
+      grab(() => a.info()), grab(() => a.stats()),
+      grab(() => sid ? a.frequentHeroes(sid, 15) : []),
+      grab(() => sid ? a.matches(sid, 10) : { list: [] }),
+      grab(() => a.friends()), grab(() => a.privacy()),
+    ]);
+    return { sid, sids, info, stats, frequent, matches, friends, privacy };
   }
 
   // Сборка под конкретный матч.
