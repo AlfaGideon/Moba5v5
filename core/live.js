@@ -22,6 +22,8 @@ const ROLE_SET = ['tank', 'support', 'fighter', 'assassin', 'mage', 'marksman'];
 function mapRole(title) { const t = String(title || '').toLowerCase(); return ROLE_SET.find((r) => t.includes(r)) || null; }
 const cms = (arr) => (arr || []).filter((x) => x && x.data);
 
+import { RU_EMBLEMS, RU_TALENTS, RU_SPELLS, RU_ITEMS, ruName } from './ru-names.js';
+
 export class ArenaClient {
   constructor({ lang = 'ru', rank = 'mythic', days = '7', cache = true } = {}) {
     this.lang = lang; this.rank = rank; this.days = days; this.cache = cache;
@@ -92,11 +94,11 @@ export class ArenaClient {
       equipid: b.equipid || [],
       win: b.build_win_rate || 0,
       pick: b.build_pick_rate || 0,
-      emblem: b.emblem?.data?.emblemname || b.emblem?.data?.emblemattr?.emblemname || null,
+      emblem: ruName(b.emblem?.data?.emblemname || b.emblem?.data?.emblemattr?.emblemname || null, RU_EMBLEMS),
       emblemId: b.emblem?.data?.emblemid || b.runeid || null,
       emblemIcon: b.emblem?.data?.attriicon || null,
       talents: b.new_rune_skill || [],
-      spell: b.battleskill?.data?.__data?.skillname || null,
+      spell: ruName(b.battleskill?.data?.__data?.skillname || null, RU_SPELLS),
       spellIcon: b.battleskill?.data?.__data?.skillicon || null,
     })).filter((b) => b.equipid.length);
   }
@@ -109,7 +111,7 @@ export class ArenaClient {
     for (const d of recs) {
       const sk = d.emblemskill || d;
       const id = d.giftid ?? sk.skillid;
-      if (id != null) map[id] = { name: sk.skillname || d.emblemname, desc: sk.skilldesc || sk.skilldesc_text || '', icon: sk.skillicon || '', tier: d.gifttiers || 0 };
+      if (id != null) map[id] = { name: ruName(sk.skillname || d.emblemname, RU_TALENTS), desc: sk.skilldesc || sk.skilldesc_text || '', icon: sk.skillicon || '', tier: d.gifttiers || 0 };
     }
     return map;
   }
@@ -120,7 +122,7 @@ export class ArenaClient {
     const out = {};
     for (const d of recs) {
       const effects = parseItemEffects(`${d.equiptips || ''} ${d.equipskilldesc || ''} ${d.equipskill1 || ''}`);
-      out[d.equipid] = { id: d.equipid, name: d.equipname, ru: d.equipname, type: (d.equiptypename || '').toLowerCase(), icon: d.equipicon || '', effects, raw: d.equiptips || '' };
+      out[d.equipid] = { id: d.equipid, name: d.equipname, ru: ruName(d.equipname, RU_ITEMS), type: (d.equiptypename || '').toLowerCase(), icon: d.equipicon || '', effects, raw: d.equiptips || '' };
     }
     return out;
   }

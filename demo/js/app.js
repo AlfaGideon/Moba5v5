@@ -55,6 +55,8 @@ function buildSlots() {
 }
 // Иконка предмета (API отдаёт icon) — игроки узнают предметы визуально.
 const itemImg = (it) => it && it.icon ? `<img class="iimg" src="${it.icon}" alt="" loading="lazy" onerror="this.outerHTML='<span class=iph>🎒</span>'"/>` : '<span class="iph">🎒</span>';
+const tiny = (url) => url ? `<img class="timg" src="${url}" alt="" loading="lazy" onerror="this.style.display='none'"/>` : '';
+const talentChips = (list) => (list && list.length) ? list.map((t) => `<span class="talent-chip" title="${esc(t.desc || t.name)}">${tiny(t.icon)}<span class="talent-tier">${t.tier || '•'}</span><span>${esc(t.name)}</span></span>`).join('') : '<span class="note">таланты появятся в live-режиме</span>';
 const prepItem = (it, i) => `<span class="prep-item" title="${esc(it?.ru || it?.name || '')}">${itemImg(it)}<span>${i + 1}. ${esc(it?.ru || it?.name || '?')}</span></span>`;
 function updateFedOptions() {
   const sel = $('#fedEnemy'); const cur = sel.value;
@@ -115,6 +117,7 @@ async function renderBuild() {
   const esSrc = res.emblemSpellSource === 'live' ? 'живой агрегат патча' : 'по роли героя';
   const tiny = (url) => url ? `<img class="timg" src="${url}" alt="" loading="lazy" onerror="this.style.display='none'"/>` : '';
   $('#spellEmblem').innerHTML = `<span class="se">${tiny(res.spellIcon)}⚔️ Заклинание: <b>${esc(res.spell || '—')}</b></span><span class="se">${tiny(res.emblemIcon)}🛡️ Эмблема: <b>${esc(res.emblem || '—')}</b> <span class="hint">(${esSrc})</span></span>`;
+  $('#buildTalents').innerHTML = talentChips(res.talents);
   // Справка: чужая топ-сборка — скрыта по умолчанию, только по кнопке (не рекомендация).
   const ref = res.reference;
   if (ref && ref.items && ref.items.length) {
@@ -154,10 +157,13 @@ async function renderPrepPool() {
 }
 
 // ---------- фан ----------
-function renderFun(heroId) {
+async function renderFun(heroId) {
   const list = brain.fun(heroId, { enemies: state.funEnemies.filter(Boolean), gameState: state.gameState });
-  if (!list.length) { $('#funList').innerHTML = '<div class="empty">Для этого героя нет подходящих фан-направлений (кит не позволяет).</div>'; return; }
-  $('#funList').innerHTML = list.map((f) => {
+  // Эмблема и таланты — те же, что в подготовке героя (от статистики + кит героя).
+  const p = await brain.prep(heroId).catch(() => null);
+  const head = p ? `<div class="fun-kit"><div class="pc-row"><span class="es-chip">${tiny(p.emblemIcon)}<b>Эмблема:</b> ${esc(p.emblem || '—')}</span> <span class="es-chip">${tiny(p.spellIcon)}<b>Заклинание:</b> ${esc(p.spell || '—')}</span></div><div class="talents-row">${talentChips(p.talents)}</div></div>` : '';
+  if (!list.length) { $('#funList').innerHTML = head + '<div class="empty">Для этого героя нет подходящих фан-направлений (кит не позволяет).</div>'; return; }
+  $('#funList').innerHTML = head + list.map((f) => {
     const items = f.items.map((e, i) => prepItem(e.item, i)).join('');
     return `<div class="fun-card"><div class="fun-head"><span class="fun-emoji">${f.theme.emoji}</span><b>${esc(f.theme.ru)}</b><span class="fun-rating">${'★'.repeat(f.fun)}</span></div>
       <p class="note">${esc(f.theme.desc)}</p>
