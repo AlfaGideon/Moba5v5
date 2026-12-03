@@ -26,4 +26,10 @@ data class Talent(val id: String, val name: String, val icon: String, val tier: 
 data class PrepResult(val hero: Hero, val lane: String, val source: String, val emblem: String?, val spell: String?, val win: Double, val talents: List<Talent>, val items: List<Item>, val emblemIcon: String = "", val spellIcon: String = "")
 data class FunItem(val item: Item, val reason: String)
 data class FunBuild(val themeId: String, val emoji: String, val title: String, val desc: String, val hero: Hero, val items: List<FunItem>, val spell: String, val viability: String, val against: String, val funRating: Int)
+
+// Фан по линиям: сборка героя на одной НЕ основной линии (пустая, если в статистике нет игр).
+val LANES_ALL = listOf("exp", "gold", "mid", "jungle", "roam")
+val LANE_RU = mapOf("exp" to "Экспа", "gold" to "Голд", "mid" to "Мид", "jungle" to "Лес", "roam" to "Роум")
+data class LaneBuild(val lane: String, val empty: Boolean, val win: Double, val pick: Double, val emblem: String?, val emblemIcon: String, val spell: String?, val spellIcon: String, val talents: List<Talent>, val items: List<Item>)
+data class LanePlans(val hero: Hero, val main: String, val fan: List<LaneBuild>)
 data class AccountDashboard(val sid: Int?, val sids: List<Int>, val info: JSONObject?, val stats: JSONObject?, val frequent: JSONObject?, val matches: JSONObject?, val friends: JSONObject?, val privacy: JSONObject?)

@@ -30,6 +30,7 @@ import com.moba5v5.coach.CoachApp
 import com.moba5v5.coach.R
 import com.moba5v5.coach.analysis.IconMatcher
 import com.moba5v5.coach.analysis.ScreenAnalyzer
+import com.moba5v5.coach.data.LANE_RU
 import com.moba5v5.coach.analysis.TesseractOcr
 import com.moba5v5.coach.capture.ScreenCaptureManager
 import com.moba5v5.coach.data.GameState
@@ -372,25 +373,19 @@ class OverlayService : Service() {
             }
             "fun" -> {
                 val hero = resolveHero()
-                if (hero == null) { addTip(container, "Фан", "Открой экран героя в игре — COACH считает офф-роли из его кита.", R.color.coach_mut); return }
+                if (hero == null) { addTip(container, "Фан", "Открой экран героя в игре — COACH покажет его сборки на не основных линиях.", R.color.coach_mut); return }
                 scope.launch {
-                    // Эмблема, заклинание и таланты — как в подготовке героя.
-                    val p = engine.prep(hero.id)
-                    if (p != null) {
-                        addIconTip(container, p.emblemIcon, "🛡️ Эмблема: ${p.emblem ?: "—"}", "")
-                        if (p.talents.isNotEmpty()) {
-                            addTip(container, "Таланты (слот 1·2·3)", "", R.color.coach_gold2)
-                            p.talents.forEach { t -> addIconTip(container, t.icon, "${if (t.tier > 0) "${t.tier}. " else ""}${t.name}", t.desc.take(90)) }
-                        }
-                        addIconTip(container, p.spellIcon, "⚔️ Заклинание: ${p.spell ?: "—"}", "")
-                    }
-                    val builds = engine.funBuilds(hero.id, detectedEnemies, GameState(minute = if (minute > 0) minute else 10))
-                    if (builds.isEmpty()) { addTip(container, "Фан", "Кит героя не позволяет офф-роли.", R.color.coach_mut); return@launch }
-                    for (b in builds.take(2)) {
-                        addTip(container, "${b.emoji} ${b.title} ${"★".repeat(b.funRating)}", b.desc, R.color.coach_gold2)
-                        addTip(container, "Когда зайдёт", "${b.viability} Против: ${b.against}.", R.color.coach_mut)
-                        b.items.forEach { fi -> addItemTip(container, fi.item, fi.item.ru.ifEmpty { fi.item.name }, fi.reason) }
-                        addTip(container, "Заклинание", b.spell, R.color.coach_mut)
+                    val plans = engine.lanePlans(hero.id)
+                    if (plans == null) { addTip(container, "Фан", "Нет данных по герою.", R.color.coach_mut); return@launch }
+                    addHeroTip(container, hero, "Фан: ${hero.ru.ifEmpty { hero.name }}", "основная линия: ${LANE_RU[plans.main] ?: plans.main} · ниже — остальные четыре")
+                    plans.fan.forEach { f ->
+                        val name = LANE_RU[f.lane] ?: f.lane
+                        if (f.empty) { addTip(container, "🧭 $name", "По этой линии в статистике почти нет игр — готовой сборки нет.", R.color.coach_mut); return@forEach }
+                        addTip(container, "🧭 $name", "винрейт ${"%.1f%%".format(f.win * 100)} · пик ${"%.1f%%".format(f.pick * 100)}", R.color.coach_gold2)
+                        addIconTip(container, f.emblemIcon, "🛡️ Эмблема: ${f.emblem ?: "—"}", "")
+                        f.talents.forEach { t -> addIconTip(container, t.icon, "${if (t.tier > 0) "${t.tier}. " else ""}${t.name}", t.desc.take(90)) }
+                        addIconTip(container, f.spellIcon, "⚔️ Заклинание: ${f.spell ?: "—"}", "")
+                        f.items.forEachIndexed { i, it -> addItemTip(container, it, "предмет ${i + 1}: ${it.ru.ifEmpty { it.name }}", "") }
                     }
                 }
             }
