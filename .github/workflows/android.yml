@@ -72,16 +72,19 @@ jobs:
       - name: Build release APK
         working-directory: android
         run: |
-          ./gradlew assembleRelease --no-daemon --stacktrace > /tmp/build.log 2>&1
-          RC=$?
-          tail -n 60 /tmp/build.log
-          if [ $RC -ne 0 ]; then
-            echo "---- error annotations ----"
-            grep -iE "could not (find|resolve|download)|unresolved reference|^e: |error:|what went wrong|caused by|> Task .* FAILED|Searched in|Required by|no cached version|jitpack|tesseract" /tmp/build.log | head -n 25 | while IFS= read -r line; do
+          RC=0
+          ./gradlew assembleRelease --no-daemon --stacktrace > /tmp/build.log 2>&1 || RC=$?
+          tail -n 120 /tmp/build.log
+          if [ "$RC" -ne 0 ]; then
+            {
+              grep -iE "could not (find|resolve|download)|unresolved reference|^e: |error:|what went wrong|caused by|FAILED|Searched in|Required by|no cached version|jitpack|tesseract|FAILURE:" /tmp/build.log | head -n 14
+              echo "----- build log tail -----"
+              tail -n 14 /tmp/build.log
+            } | while IFS= read -r line; do
               line="${line//%/%25}"
-              echo "::error::$line"
+              [ -n "$line" ] && echo "::error::$line"
             done
-            exit $RC
+            exit "$RC"
           fi
 
       - name: Upload APK
