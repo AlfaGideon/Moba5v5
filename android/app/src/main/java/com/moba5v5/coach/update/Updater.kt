@@ -112,17 +112,19 @@ class Updater(private val activity: Activity) {
     private fun fetchApk(url: String): File? = try {
         val dir = File(activity.cacheDir, "updates"); dir.mkdirs()
         val out = File(dir, "coach-update.apk")
-        openFollowingRedirects(url).use { conn ->
+        val conn = openFollowingRedirects(url)
+        try {
             conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
-        }
+        } finally { conn.disconnect() }
         if (out.length() > 0) out else null
     } catch (e: Exception) { null }
 
     private fun httpGet(url: String): String {
-        openFollowingRedirects(url).use { conn ->
+        val conn = openFollowingRedirects(url)
+        try {
             conn.setRequestProperty("Accept", "application/vnd.github+json")
             return conn.inputStream.bufferedReader().use { it.readText() }
-        }
+        } finally { conn.disconnect() }
     }
 
     // HttpURLConnection не следует редиректам между протоколами/хостами автоматически —
