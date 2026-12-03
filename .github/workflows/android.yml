@@ -47,12 +47,26 @@ jobs:
         env:
           KS_B64: ${{ secrets.COACH_KEYSTORE_BASE64 }}
         run: |
+          KS="$RUNNER_TEMP/coach-release.jks"
+          USE=0
           if [ -n "$KS_B64" ]; then
-            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/coach-release.jks"
-            echo "COACH_KEYSTORE_FILE=$RUNNER_TEMP/coach-release.jks" >> "$GITHUB_ENV"
-            echo "Fixed release keystore decoded — APK signed with the persistent key (alias/password 'coach')."
+            if printf '%s' "$KS_B64" | base64 -d > "$KS" 2>/tmp/b64err; then
+              if keytool -list -keystore "$KS" -storepass coach -alias coach >/dev/null 2>&1; then
+                USE=1
+              else
+                echo "::warning::Keystore decoded but NOT readable with alias/password 'coach'. Regenerate it with the exact README command (alias coach, storepass coach, keypass coach). Building with debug key for now."
+              fi
+            else
+              echo "::warning::COACH_KEYSTORE_BASE64 is not valid base64. Paste the single-line output of: base64 -w0 coach-release.jks. Building with debug key for now."
+            fi
           else
-            echo "::warning::COACH_KEYSTORE_BASE64 is not set — building with an ephemeral debug key. OTA updates will NOT install over previous builds until you add this ONE secret."
+            echo "::warning::COACH_KEYSTORE_BASE64 not set — building with an ephemeral debug key. OTA updates won't install over previous builds until you add this ONE secret."
+          fi
+          if [ "$USE" = "1" ]; then
+            echo "COACH_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+            echo "Fixed release keystore validated — APK will be signed with the persistent key."
+          else
+            rm -f "$KS"
           fi
 
       - name: Build release APK
