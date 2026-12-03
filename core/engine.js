@@ -207,80 +207,95 @@ export function banSuggestions(ctx) {
 
 // ---- Сборка: живое ядро + адаптация.flex-слотов под матч ----------------
 export function solveBuild(ctx) {
-  const { myHero, enemies, allies, gameState = {}, liveBuilds = [], items = {}, traits, rules, idx } = ctx;
+  const { myHero, enemies, allies, gameState = {}, liveBuilds = [], items = {}, traits, rules, idx, bought = [] } = ctx;
   const kit = effectiveKit(myHero, idx);
   const profile = threatProfile(enemies, idx);
   const needs = computeNeeds(profile, rules, gameState);
   const itemList = Object.values(items);
   const has = (id) => items[id];
   const effectOf = (it) => it?.effects || [];
+  const boughtSet = new Set(bought.map(String));
 
-  // 1) Живое ядро: самая популярная рабочая сборка топов этого патча.
-  let base = null;
+  // Справочно: популярная сборка топов — только для сравнения, НЕ рекомендация.
+  // Топ-игрок может «задрачивать» одну сборку с низким WR, поэтому копию не делаем.
+  let reference = null;
   if (liveBuilds.length) {
-    base = [...liveBuilds].sort((a, b) => (b.pick || 0) - (a.pick || 0))[0];
+    const top = [...liveBuilds].sort((a, b) => (b.pick || 0) - (a.pick || 0))[0];
+    reference = {
+      items: (top.equipid || []).filter(has).map((id) => ({ item: has(id) })),
+      win: top.win || null, pick: top.pick || null, spell: top.spell || null, emblem: top.emblem || null,
+    };
   }
-  let build = base ? base.equipid.filter(has) : [];
+  // Слабый живой сигнал: предмет из рабочих сборок (WR>50%) получает небольшой бонус,
+  // но не определяет сборку — основа всегда параметры героя.
+  const liveBonus = new Map();
+  for (const b of liveBuilds) {
+    if ((b.win || 0) <= 0.5) continue;
+    const w = (b.win - 0.5) * 2;
+    for (const id of b.equipid || []) liveBonus.set(String(id), (liveBonus.get(String(id)) || 0) + w * (b.pick || 0.05));
+  }
+
   const reasons = new Map();
-  const mark = (id, why) => reasons.set(id, why);
+  const mark = (id, why) => reasons.set(String(id), why);
+  const isBoots = (id) => { const t = (has(id)?.type || '').toLowerCase(); return t.includes('movement') || t.includes('roam') || t.includes('jungle') || /boots|ботинк/i.test(has(id)?.name || ''); };
 
-  // помечаем ядро
-  build.forEach((id, i) => mark(id, i < 3 ? `ядро топ-сборки патча${base?.win ? ` (WR ${(base.win * 100).toFixed(0)}%)` : ''}` : 'топ-сборка патча'));
-
-  // 2) Если нет живых сборок (офлайн/новый герой) — ядро из скейла героя.
-  if (!build.length) {
-    build = coreFromScaling(kit, itemList, rules);
-    build.forEach((id, i) => mark(id, i === 0 ? 'ботинки под угрозы' : 'ядро по скейлу героя'));
+  // 1) Ядро ВЫЧИСЛЯЕТСЯ из скейла героя (всегда основа). Купленное уже в сборке.
+  const boughtItems = [...boughtSet].map(has).filter(Boolean);
+  let build = boughtItems.map((it) => String(it.id));
+  boughtItems.forEach((it) => mark(it.id, 'куплено'));
+  for (const id of coreFromScaling(kit, itemList, rules)) {
+    if (build.length >= 6) break;
+    if (!build.includes(String(id))) { build.push(String(id)); mark(id, isBoots(id) ? 'ботинки под роль/угрозы' : 'ядро по скейлу героя'); }
   }
 
-  // 3) Адаптация: закрываем активные потребности, которых нет в сборке.
-  // Ботинки не считаются источником закрытия потребности (их броня/защита минорна).
-  const isBoots = (id) => { const t = (has(id)?.type || '').toLowerCase(); return t.includes('movement') || t.includes('roam') || t.includes('jungle') || /boots|ботинк/i.test(has(id)?.name || ''); };
+  // 2) Адаптация под угрозы: закрываем потребности (купленное уже покрывает часть).
   const covered = new Set();
   build.filter((id) => !isBoots(id)).forEach((id) => {
     const effs = effectOf(has(id));
     const survivalActive = effs.includes('revive') || effs.includes('stasis');
     effs.forEach((e) => { if (survivalActive && (e === 'armor' || e === 'magicDef')) return; covered.add(e); });
   });
-  const flexStart = Math.min(3, build.length); // защищаем ботинки + 2 предмета ядра
-
+  const flexStart = Math.min(3, build.length);
   const sortedNeeds = Object.entries(needs).sort((a, b) => b[1].intensity - a[1].intensity);
   for (const [need, info] of sortedNeeds) {
     if (covered.has(needEffect(need, rules))) continue;
-    const cand = pickItemForNeed(need, kit, itemList, rules, build);
+    const cand = pickItemForNeed(need, kit, itemList, rules, build, liveBonus);
     if (!cand) continue;
-    // вставляем в flex-слот, заменяя наименее полезный базовый предмет
-    if (build.length < 6) { build.push(cand.id); }
+    if (build.length < 6) build.push(String(cand.id));
     else {
       let worstIdx = flexStart, worstVal = Infinity;
       for (let i = flexStart; i < build.length; i++) {
-        const v = itemValue(has(build[i]), kit, needs, rules);
+        if (boughtSet.has(String(build[i]))) continue; // купленное не заменяем
+        const v = itemValue(has(build[i]), kit, needs, rules, liveBonus);
         if (v < worstVal) { worstVal = v; worstIdx = i; }
       }
-      build[worstIdx] = cand.id;
+      if (worstVal === Infinity) continue;
+      build[worstIdx] = String(cand.id);
     }
     covered.add(needEffect(need, rules));
     mark(cand.id, `${info.why} → ${cand.ru || cand.name}`);
   }
 
-  // 3b) Добиваем до 6 лучшим оставшимся предметом (если потребностей меньше слотов).
+  // 3) Добор до 6 лучшим оставшимся (исключая купленное и ботинки).
   while (build.length < 6) {
-    const cand = itemList.filter((it) => fitsHero(it, kit) && !build.includes(it.id) && !isBoots(it.id))
-      .sort((a, b) => itemValue(b, kit, needs, rules) - itemValue(a, kit, needs, rules))[0];
+    const cand = itemList.filter((it) => fitsHero(it, kit) && !build.includes(String(it.id)) && !isBoots(it.id))
+      .sort((a, b) => itemValue(b, kit, needs, rules, liveBonus) - itemValue(a, kit, needs, rules, liveBonus))[0];
     if (!cand) break;
-    build.push(cand.id); mark(cand.id, 'добор по скейлу героя');
+    build.push(String(cand.id)); mark(cand.id, 'добор по скейлу героя');
   }
 
-  // 4) Порядок покупки: ботинки/благословение → ранняя сила → ядро → защита → лейт.
-  build = orderBuild(build, items, kit, gameState);
   build = [...new Set(build)].slice(0, 6);
+  // Рекомендации = только НЕкупленное, в порядке покупки. Купленное возвращаем отдельно.
+  const recommended = build.filter((id) => !boughtSet.has(String(id)));
+  const ordered = orderBuild(recommended, items, kit, gameState);
 
   return {
-    items: build.map((id) => ({ item: has(id), reason: reasons.get(id) || '' })),
-    spell: base?.spell || null,
-    emblem: base?.emblem || null,
-    needs, profile, kit,
-    source: base ? 'live' : 'computed',
+    items: ordered.map((id) => ({ item: has(id), reason: reasons.get(String(id)) || '' })),
+    bought: boughtItems.map((it) => ({ item: it, reason: 'куплено' })),
+    spell: reference?.spell || null,
+    emblem: reference?.emblem || null,
+    needs, profile, kit, reference,
+    source: 'computed',
   };
 }
 
@@ -296,7 +311,7 @@ function fitsHero(item, kit) {
   if (kit.dmg === 'magic' && (e.includes('physAtk') || e.includes('crit') || e.includes('physPen') || e.includes('lifesteal'))) return false;
   return true;
 }
-function itemValue(item, kit, needs, rules) {
+function itemValue(item, kit, needs, rules, liveBonus) {
   if (!item) return -999;
   let v = 0;
   for (const e of item.effects || []) {
@@ -306,13 +321,14 @@ function itemValue(item, kit, needs, rules) {
     if (map.scaling && kit.scaling.includes(map.scaling)) v += 2;
   }
   if (!fitsHero(item, kit)) v -= 10;
+  if (liveBonus) v += (liveBonus.get(String(item.id)) || 0) * 1.5; // слабый живой сигнал
   return v;
 }
-function pickItemForNeed(need, kit, itemList, rules, current) {
+function pickItemForNeed(need, kit, itemList, rules, current, liveBonus) {
   const eff = needEffect(need, rules);
-  const cands = itemList.filter((it) => (it.effects || []).includes(eff) && fitsHero(it, kit) && !current.includes(it.id));
+  const cands = itemList.filter((it) => (it.effects || []).includes(eff) && fitsHero(it, kit) && !current.includes(String(it.id)));
   if (!cands.length) return null;
-  return cands.sort((a, b) => itemValue(b, kit, { [need]: { intensity: 3 } }, rules) - itemValue(a, kit, { [need]: { intensity: 3 } }, rules))[0];
+  return cands.sort((a, b) => itemValue(b, kit, { [need]: { intensity: 3 } }, rules, liveBonus) - itemValue(a, kit, { [need]: { intensity: 3 } }, rules, liveBonus))[0];
 }
 // Ядро из скейла героя: ботинки + 2 предмета, лучше всего подходящие его скейлу.
 // Для керри это урон, для танка/саппорта — защита/полезность (их скейл = hp/cdr).

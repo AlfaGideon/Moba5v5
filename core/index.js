@@ -17,7 +17,16 @@ export class CoachBrain {
     this.pool = []; this.personalize = false; this.profile = null;
     this.owned = null; this.ownedOnly = false; this._emblems = null;
     try { const o = JSON.parse(localStorage.getItem('coach:owned') || 'null'); if (Array.isArray(o)) this.owned = o; } catch {}
+    // Купленные в текущем матче предметы: исключаются из рекомендаций сборки.
+    this.bought = [];
+    try { const b = JSON.parse(localStorage.getItem('coach:bought') || 'null'); if (Array.isArray(b)) this.bought = b.map(String); } catch {}
   }
+
+  // Отметки купленных предметов (в матче). Купленное пропадает из рекомендаций.
+  setBought(ids) { this.bought = ids ? [...new Set(ids.map(String))] : []; try { localStorage.setItem('coach:bought', JSON.stringify(this.bought)); } catch {} }
+  addBought(id) { this.setBought([...this.bought, String(id)]); }
+  removeBought(id) { this.setBought(this.bought.filter((x) => x !== String(id))); }
+  clearBought() { this.setBought([]); }
 
   // Купленные герои: API не отдаёт статус покупки, поэтому список строится из
   // частых героев (сыгранные) + ручных отметок игрока. Хранится локально.
@@ -109,23 +118,21 @@ export class CoachBrain {
     const top = [...builds].sort((a, b) => (b.pick || 0) - (a.pick || 0))[0] || null;
     if (!this._emblems) { try { this._emblems = await this.client.emblems(); } catch { this._emblems = {}; } }
     const talents = (top?.talents || []).map((id) => this._emblems[id]?.name || `талант ${id}`);
-    let items = (top?.equipid || []).map((id) => this.items[id]).filter(Boolean);
-    if (!items.length) {
-      // Офлайн-фолбэк: ядро по скейлу героя, чтобы вкладка не была пустой.
-      const res = E.solveBuild({ myHero: hero, enemies: [], allies: [], gameState: {}, liveBuilds: [], items: this.items, traits: this.traits, rules: this.rules, idx: this.idx });
-      items = res.items.map((e) => e.item).filter(Boolean).slice(0, 4);
-    }
+    // Ядро ВЫЧИСЛЯЕТСЯ из параметров героя (не копия топ-сборки). Эмблема/таланты/
+    // заклинание берём из живой агрегированной статистики — это данные по многим игрокам.
+    const res = E.solveBuild({ myHero: hero, enemies: [], allies: [], gameState: {}, liveBuilds: builds, items: this.items, traits: this.traits, rules: this.rules, idx: this.idx });
+    const items = res.items.map((e) => e.item).filter(Boolean).slice(0, 4);
     return {
-      hero, lane, source: top ? 'live' : 'computed',
+      hero, lane, source: 'computed',
       emblem: top?.emblem || null, spell: top?.spell || null, win: top?.win || null,
       talents, items,
     };
   }
 
-  // Фан-сборки под героя.
-  fun(heroId) {
+  // Фан-сборки под героя: ситуативные, из кита героя + состава врагов.
+  fun(heroId, { enemies = [], gameState = {} } = {}) {
     const hero = this.byId(heroId); if (!hero) return [];
-    return funBuilds(hero, { traits: this.traits, rules: this.rules, idx: this.idx, items: this.items });
+    return funBuilds(hero, { traits: this.traits, rules: this.rules, idx: this.idx, items: this.items, enemies, gameState });
   }
 
   // Полный дашборд аккаунта: все параметры, которые отдаёт API.
@@ -143,12 +150,13 @@ export class CoachBrain {
     return { sid, sids, info, stats, frequent, matches, friends, privacy };
   }
 
-  // Сборка под конкретный матч.
-  async build({ myHero, enemies = [], allies = [], gameState = {} }) {
+  // Сборка под конкретный матч: ВЫЧИСЛЯЕТСЯ из параметров героя + угроз,
+  // купленные предметы исключаются. Топ-сборка — только справка (reference).
+  async build({ myHero, enemies = [], allies = [], gameState = {}, bought }) {
     let liveBuilds = [];
     const lane = (myHero?.lanes && myHero.lanes[0]) || 'gold';
     try { liveBuilds = await this.client.builds(myHero.id, lane); } catch {}
-    return E.solveBuild({ myHero, enemies, allies, gameState, liveBuilds, items: this.items, traits: this.traits, rules: this.rules, idx: this.idx });
+    return E.solveBuild({ myHero, enemies, allies, gameState, liveBuilds, items: this.items, traits: this.traits, rules: this.rules, idx: this.idx, bought: bought ?? this.bought });
   }
 
   // Реакция на патч: наложить дельты (из парсера или вручную).
