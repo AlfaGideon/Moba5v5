@@ -85,14 +85,21 @@
         <label class="slider">Раскормлен враг:<select id="fedEnemy"><option value="">нет</option></select></label>
         <button class="primary" id="calcBuild">Пересчитать сборку</button>
         <button class="ghost wide" id="sampleBuild">Пример матча</button>
-        <p class="note">Меняй врагов и состояние — сборка пересчитывается под матч.</p>
+        <p class="note">Сборка ВЫЧИСЛЯЕТСЯ из параметров твоего героя и угроз врага — не копия топа. Кликни предмет, чтобы отметить «куплено» — он пропадёт из рекомендаций.</p>
+        <button class="ghost wide" id="clearBought">Сбросить купленное</button>
       </div>
       <div class="results">
         <div class="card">
           <h2>Сборка <span class="hint" id="buildSource"></span></h2>
           <div id="needsRow" class="chips"></div>
+          <div id="boughtRow" class="bought-row"></div>
           <div id="buildList" class="build"></div>
           <div id="spellEmblem" class="spell-emblem"></div>
+        </div>
+        <div class="card" id="referenceCard" style="display:none">
+          <h2>Справка: популярная сборка топов <span class="hint" id="refWin"></span></h2>
+          <p class="note">Это НЕ рекомендация — лишь ориентир. Топ-игрок может сидеть на одной сборке с низким WR. Твоя сборка выше посчитана под героя и матч.</p>
+          <div id="referenceList" class="build"></div>
         </div>
       </div>
     </div>
@@ -103,7 +110,7 @@
     <div class="cols">
       <div class="setup card">
         <h2>Подготовка героя до матча</h2>
-        <p class="note">Собери эмблемы, таланты, заклинание и ядро сборки заранее — чтобы не тратить время в матче. Данные — из живых сборок топов текущего патча.</p>
+        <p class="note">Эмблема, таланты и заклинание — из живой агрегированной статистики патча. Ядро предметов ВЫЧИСЛЯЕТСЯ из параметров героя, а не копируется у топа.</p>
         <input class="hero-input" id="prepHero" list="heroList" placeholder="герой для подготовки" />
         <button class="primary" id="prepBtn">Подготовить</button>
         <button class="ghost wide" id="prepPoolBtn">Подготовить весь мой пул</button>
@@ -122,8 +129,10 @@
     <div class="cols">
       <div class="setup card">
         <h2>Фан-сборки 🎉</h2>
-        <p class="note">Необычные, но рабочие билды под конкретные комбинации. Например, Аамон в роум «на лечение» (дренаж-танк) или танк в урон. Каждая сборка объясняет, когда и против кого она зайдёт.</p>
+        <p class="note">Офф-роли, посчитанные из цифр самого героя: стрелок может пойти в роум-дренаж, танк — в урон. Предметы подбираются под скейл героя И под врагов ниже — ситуативно, не зашито.</p>
         <input class="hero-input" id="funHero" list="heroList" placeholder="герой" />
+        <h3>Враги (для ситуативности)</h3>
+        <div class="slots" id="funEnemySlots"></div>
         <button class="primary" id="funBtn">Сгенерировать фан-сборки</button>
         <button class="ghost wide" id="funRandomBtn">🎲 Случайный герой</button>
       </div>

@@ -7,7 +7,7 @@ const brain = new CoachBrain({ lang: 'ru', rank: 'mythic', days: '7' });
 const LANES = [['exp', 'EXP'], ['gold', 'Gold'], ['mid', 'Mid'], ['jungle', 'Лес'], ['roam', 'Роум']];
 const state = {
   myLanes: ['gold'], enemies: [null, null, null, null, null], allies: [null, null, null, null],
-  buildEnemies: [null, null, null, null, null], myHero: null,
+  buildEnemies: [null, null, null, null, null], funEnemies: [null, null, null, null, null], myHero: null,
   gameState: { minute: 10, goldDiff: 0, fedEnemy: '' }, lastCounters: [], lastBuild: null,
 };
 
@@ -46,12 +46,16 @@ function makeSlot(container, arr, i) {
   wrap.append(img, inp); container.append(wrap);
   return { inp, set: (h) => { arr[i] = h; inp.value = h ? (h.ru || h.name) : ''; img.innerHTML = h ? portrait(h) : ''; } };
 }
-let enemySlotCtl = [], allySlotCtl = [], buildEnemySlotCtl = [];
+let enemySlotCtl = [], allySlotCtl = [], buildEnemySlotCtl = [], funEnemySlotCtl = [];
 function buildSlots() {
   const es = $('#enemySlots'); es.innerHTML = ''; enemySlotCtl = []; for (let i = 0; i < 5; i++) enemySlotCtl.push(makeSlot(es, state.enemies, i));
   const as = $('#allySlots'); as.innerHTML = ''; allySlotCtl = []; for (let i = 0; i < 4; i++) allySlotCtl.push(makeSlot(as, state.allies, i));
   const bs = $('#buildEnemySlots'); bs.innerHTML = ''; buildEnemySlotCtl = []; for (let i = 0; i < 5; i++) buildEnemySlotCtl.push(makeSlot(bs, state.buildEnemies, i));
+  const fs = $('#funEnemySlots'); fs.innerHTML = ''; funEnemySlotCtl = []; for (let i = 0; i < 5; i++) funEnemySlotCtl.push(makeSlot(fs, state.funEnemies, i));
 }
+// Иконка предмета (API отдаёт icon) — игроки узнают предметы визуально.
+const itemImg = (it) => it && it.icon ? `<img class="iimg" src="${it.icon}" alt="" loading="lazy" onerror="this.outerHTML='<span class=iph>🎒</span>'"/>` : '<span class="iph">🎒</span>';
+const prepItem = (it, i) => `<span class="prep-item" title="${esc(it?.ru || it?.name || '')}">${itemImg(it)}<span>${i + 1}. ${esc(it?.ru || it?.name || '?')}</span></span>`;
 function updateFedOptions() {
   const sel = $('#fedEnemy'); const cur = sel.value;
   sel.innerHTML = '<option value="">нет</option>' + state.buildEnemies.filter(Boolean).map((h) => `<option value="${h.id}">${h.ru || h.name}</option>`).join('');
@@ -89,21 +93,36 @@ async function renderDraft() {
 
 // ---------- сборка ----------
 const ICON = { antiheal: '🩸', armor: '🛡', magicDef: '🔮', physPen: '🗡', magicPen: '✨', percentHP: '💥', trueDamage: '⚡', physImmunity: '🌪', magicShield: '🛡', revive: '♻️', stasis: '❄️', tenacity: '⛓', crit: '🎯', attackSpeed: '⚔️', physAtk: '🗡', magicPower: '🔮', hp: '❤️', cdr: '⏱', spellVamp: '🧛', lifesteal: '🧛', slow: '🐌', mana: '💧', moveSpeed: '👟' };
-function itemCard(entry, i) {
+function itemCard(entry, i, buyable = true) {
   const it = entry.item || {};
   const situ = /→|лечение|урона|танк|бурст|контрол|раскорм|лейт/i.test(entry.reason || '');
   const img = it.icon ? `<img src="${it.icon}" alt="" onerror="this.outerHTML='<div class=iph>🎒</div>'"/>` : '<div class="iph">🎒</div>';
-  return `<div class="item ${situ ? 'situ' : ''}"><span class="order">${i + 1}</span>${img}<div class="iname">${esc(it.ru || it.name || '—')}</div><div class="ireason">${esc(entry.reason || '')}</div></div>`;
+  const buy = buyable && it.id != null ? `<button class="buy-btn" data-buy="${it.id}" title="Отметить купленным">✓ куплено</button>` : '';
+  return `<div class="item ${situ ? 'situ' : ''}"><span class="order">${i + 1}</span>${img}<div class="iname">${esc(it.ru || it.name || '—')}</div><div class="ireason">${esc(entry.reason || '')}</div>${buy}</div>`;
 }
 async function renderBuild() {
   if (!state.myHero) { $('#buildList').innerHTML = '<div class="empty">Выбери своего героя.</div>'; return; }
-  $('#buildList').innerHTML = '<div class="empty">Считаю сборку под матч…</div>';
+  $('#buildList').innerHTML = '<div class="empty">Считаю сборку под параметры героя и матч…</div>';
   const res = await brain.build({ myHero: state.myHero, enemies: state.buildEnemies.filter(Boolean), allies: [], gameState: state.gameState });
   state.lastBuild = res;
-  $('#buildSource').textContent = res.source === 'live' ? 'живое ядро топов + адаптация' : 'вычислено по скейлу и угрозам';
+  $('#buildSource').textContent = 'вычислено из параметров героя + угроз (не копия топа)';
   $('#needsRow').innerHTML = Object.entries(res.needs || {}).map(([k, v]) => `<span class="chip"><b>${needRu(k)}</b> · ${esc(v.why)}</span>`).join('') || '<span class="note">Особых угроз нет — стандартное ядро.</span>';
-  $('#buildList').innerHTML = res.items.map((e, i) => itemCard(e, i)).join('');
+  // Купленные предметы — отдельно, кликом возвращаются в рекомендации.
+  $('#boughtRow').innerHTML = (res.bought || []).length
+    ? '<span class="bought-label">Куплено:</span>' + res.bought.map((e) => `<button class="bought-chip" data-unbuy="${e.item.id}" title="Вернуть в рекомендации">${itemImg(e.item)}<span>${esc(e.item.ru || e.item.name)}</span> ✕</button>`).join('')
+    : '';
+  $('#buildList').innerHTML = res.items.map((e, i) => itemCard(e, i)).join('') || '<div class="empty">Все 6 предметов куплены — сборка завершена!</div>';
   $('#spellEmblem').innerHTML = `${res.spell ? `<span class="se">Заклинание: <b>${esc(res.spell)}</b></span>` : ''}${res.emblem ? `<span class="se">Эмблема: <b>${esc(res.emblem)}</b></span>` : ''}`;
+  // Справка: популярная сборка топов (для сравнения, не рекомендация).
+  const ref = res.reference;
+  if (ref && ref.items && ref.items.length) {
+    $('#referenceCard').style.display = '';
+    $('#refWin').textContent = ref.win ? `WR ${(ref.win * 100).toFixed(0)}%${ref.pick ? ` · пикрейт ${(ref.pick * 100).toFixed(1)}%` : ''}` : '';
+    $('#referenceList').innerHTML = ref.items.map((e, i) => itemCard(e, i, false)).join('');
+  } else { $('#referenceCard').style.display = 'none'; }
+  // Клик «куплено» → предмет пропадает из рекомендаций и пересчёт.
+  $('#buildList').querySelectorAll('[data-buy]').forEach((b) => b.onclick = () => { brain.addBought(b.dataset.buy); renderBuild(); });
+  $('#boughtRow').querySelectorAll('[data-unbuy]').forEach((b) => b.onclick = () => { brain.removeBought(b.dataset.unbuy); renderBuild(); });
   updateBubble();
 }
 const needRu = (k) => ({ antiHeal: 'Антихил', armor: 'Броня', magicDef: 'Маг. защита', physPen: 'Физ. пробой', magicPen: 'Маг. пробой', tankKill: 'Против танков', physImmunity: 'Иммун. к физ.', magicSurvive: 'Выжить от магов', tenacity: 'Стойкость', burstSurvive: 'Пережить бурст', lateSurvive: 'Лейт', kite: 'Кайт' }[k] || k);
@@ -111,7 +130,7 @@ const needRu = (k) => ({ antiHeal: 'Антихил', armor: 'Броня', magicD
 // ---------- подготовка ----------
 async function prepCard(heroId) {
   const p = await brain.prep(heroId); if (!p) return '';
-  const items = p.items.map((it, i) => `<span class="prep-item">${i + 1}. ${esc(it?.ru || it?.name || '?')}</span>`).join('');
+  const items = p.items.map((it, i) => prepItem(it, i)).join('');
   const talents = p.talents.length ? p.talents.map((t) => `<span class="reason live">${esc(t)}</span>`).join('') : '<span class="note">таланты из живой сборки</span>';
   return `<div class="prep-card">${portrait(p.hero)}<div class="pc-body">
     <div class="si-top"><span class="si-name">${esc(p.hero.ru || p.hero.name)} <span class="hint">${p.lane}</span></span><span class="si-score">${p.win ? 'WR ' + pct(p.win) : p.source}</span></div>
@@ -133,10 +152,10 @@ async function renderPrepPool() {
 
 // ---------- фан ----------
 function renderFun(heroId) {
-  const list = brain.fun(heroId);
-  if (!list.length) { $('#funList').innerHTML = '<div class="empty">Для этого героя нет подходящих фан-тем.</div>'; return; }
+  const list = brain.fun(heroId, { enemies: state.funEnemies.filter(Boolean), gameState: state.gameState });
+  if (!list.length) { $('#funList').innerHTML = '<div class="empty">Для этого героя нет подходящих фан-направлений (кит не позволяет).</div>'; return; }
   $('#funList').innerHTML = list.map((f) => {
-    const items = f.items.map((e, i) => `<span class="prep-item">${i + 1}. ${esc(e.item?.ru || e.item?.name || '?')}</span>`).join('');
+    const items = f.items.map((e, i) => prepItem(e.item, i)).join('');
     return `<div class="fun-card"><div class="fun-head"><span class="fun-emoji">${f.theme.emoji}</span><b>${esc(f.theme.ru)}</b><span class="fun-rating">${'★'.repeat(f.fun)}</span></div>
       <p class="note">${esc(f.theme.desc)}</p>
       <div class="prep-items">${items}</div>
@@ -279,6 +298,7 @@ async function main() {
   $('#calcDraft').onclick = renderDraft;
   $('#ownedOnly').onchange = () => { if (state.enemies.some(Boolean)) renderDraft(); };
   $('#calcBuild').onclick = renderBuild;
+  $('#clearBought').onclick = () => { brain.clearBought(); if (state.myHero) renderBuild(); };
   $('#myHero').addEventListener('change', (e) => { state.myHero = findHero(e.target.value.trim()); if (state.myHero) e.target.value = state.myHero.ru || state.myHero.name; });
   $('#minute').oninput = (e) => { state.gameState.minute = +e.target.value; $('#minuteVal').textContent = e.target.value; };
   $('#gold').oninput = (e) => { state.gameState.goldDiff = +e.target.value; $('#goldVal').textContent = +e.target.value === 0 ? 'равно' : (+e.target.value > 0 ? '+' : '') + e.target.value; };

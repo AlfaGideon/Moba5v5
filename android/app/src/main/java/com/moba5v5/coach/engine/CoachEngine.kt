@@ -140,7 +140,7 @@ class CoachEngine(private val repo: DataRepository) {
         if (kit.dmg == "magic" && (e.contains("physAtk") || e.contains("crit") || e.contains("physPen") || e.contains("lifesteal"))) return false
         return true
     }
-    private fun itemValue(item: Item?, kit: Kit, needs: Map<String, Need>): Double {
+    private fun itemValue(item: Item?, kit: Kit, needs: Map<String, Need>, liveBonus: Map<String, Double>? = null): Double {
         if (item == null) return -999.0
         var v = 0.0
         for (e in item.effects) {
@@ -149,6 +149,7 @@ class CoachEngine(private val repo: DataRepository) {
             if (m.scaling != null && kit.scaling.contains(m.scaling)) v += 2
         }
         if (!fitsHero(item, kit)) v -= 10
+        if (liveBonus != null) v += (liveBonus[item.id] ?: 0.0) * 1.5 // слабый живой сигнал
         return v
     }
     private fun isBoots(item: Item?): Boolean {
@@ -165,22 +166,44 @@ class CoachEngine(private val repo: DataRepository) {
         for (it in dmg) { if (out.size >= 3) break; out.add(it.id) }
         return out
     }
-    private fun pickItemForNeed(need: String, kit: Kit, current: List<String>): Item? {
+    private fun pickItemForNeed(need: String, kit: Kit, current: List<String>, liveBonus: Map<String, Double>? = null): Item? {
         val eff = needEffect(need)
         return repo.items.values.filter { it.effects.contains(eff) && fitsHero(it, kit) && !current.contains(it.id) }
-            .maxByOrNull { itemValue(it, kit, mapOf(need to Need(3, ""))) }
+            .maxByOrNull { itemValue(it, kit, mapOf(need to Need(3, "")), liveBonus) }
     }
 
-    fun solveBuild(myHero: Hero, enemies: List<Hero>, gs: GameState, liveBuilds: List<LiveBuild>): BuildResult {
+    // Сборка ВЫЧИСЛЯЕТСЯ из параметров героя + угроз. Купленное исключается.
+    // Топ-сборка — только справка (reference), не копия. Порт core/engine.js solveBuild.
+    fun solveBuild(myHero: Hero, enemies: List<Hero>, gs: GameState, liveBuilds: List<LiveBuild>, bought: List<String> = emptyList()): BuildResult {
         val kit = repo.effectiveKit(myHero)
         val profile = threatProfile(enemies)
         val needs = computeNeeds(profile, gs)
+        val boughtSet = bought.map { it.toString() }.toHashSet()
         val reasons = HashMap<String, String>()
-        val base = liveBuilds.maxByOrNull { it.pick }
-        var build = ArrayList<String>(base?.equipid?.filter { repo.items.containsKey(it) } ?: emptyList())
-        if (base != null) build.forEachIndexed { i, id -> reasons[id] = if (i < 3) "ядро топ-сборки патча${if (base.win > 0) " (WR ${"%.0f".format(base.win * 100)}%)" else ""}" else "топ-сборка патча" }
-        if (build.isEmpty()) { build = ArrayList(coreFromScaling(kit)); build.forEachIndexed { i, id -> reasons[id] = if (i == 0) "ботинки под угрозы" else "ядро по скейлу героя" } }
 
+        // Справка: популярная сборка топов (для сравнения).
+        val top = liveBuilds.maxByOrNull { it.pick }
+        val reference = top?.let { t ->
+            ReferenceBuild(t.equipid.filter { repo.items.containsKey(it) }.map { BuildEntry(repo.items[it], "") }, t.win, t.pick, t.spell, t.emblem)
+        }
+        // Слабый живой сигнал: предмет из рабочих сборок (WR>50%).
+        val liveBonus = HashMap<String, Double>()
+        for (b in liveBuilds) {
+            if (b.win <= 0.5) continue
+            val w = (b.win - 0.5) * 2
+            for (id in b.equipid) liveBonus[id] = (liveBonus[id] ?: 0.0) + w * (if (b.pick > 0) b.pick else 0.05)
+        }
+
+        // 1) Ядро из скейла героя (всегда основа). Купленное уже в сборке.
+        val boughtItems = boughtSet.mapNotNull { repo.items[it] }
+        val build = ArrayList<String>(boughtItems.map { it.id })
+        boughtItems.forEach { reasons[it.id] = "куплено" }
+        for (id in coreFromScaling(kit)) {
+            if (build.size >= 6) break
+            if (!build.contains(id)) { build.add(id); reasons[id] = if (isBoots(repo.items[id])) "ботинки под роль/угрозы" else "ядро по скейлу героя" }
+        }
+
+        // 2) Адаптация под угрозы (купленное уже покрывает часть).
         val covered = HashSet<String>()
         build.filter { !isBoots(repo.items[it]) }.forEach { id ->
             val effs = repo.items[id]?.effects ?: emptyList()
@@ -190,74 +213,90 @@ class CoachEngine(private val repo: DataRepository) {
         val flexStart = min(3, build.size)
         for ((need, info) in needs.entries.sortedByDescending { it.value.intensity }) {
             if (covered.contains(needEffect(need))) continue
-            val cand = pickItemForNeed(need, kit, build) ?: continue
+            val cand = pickItemForNeed(need, kit, build, liveBonus) ?: continue
             if (build.size < 6) build.add(cand.id)
             else {
                 var worstIdx = flexStart; var worstVal = Double.MAX_VALUE
-                for (i in flexStart until build.size) { val v = itemValue(repo.items[build[i]], kit, needs); if (v < worstVal) { worstVal = v; worstIdx = i } }
+                for (i in flexStart until build.size) {
+                    if (boughtSet.contains(build[i])) continue
+                    val v = itemValue(repo.items[build[i]], kit, needs, liveBonus); if (v < worstVal) { worstVal = v; worstIdx = i }
+                }
+                if (worstVal == Double.MAX_VALUE) continue
                 build[worstIdx] = cand.id
             }
             covered.add(needEffect(need)); reasons[cand.id] = "${info.why} → ${repo.items[cand.id]?.ru ?: cand.id}"
         }
+        // 3) Добор до 6 (исключая купленное и ботинки).
         while (build.size < 6) {
-            val cand = repo.items.values.filter { fitsHero(it, kit) && !build.contains(it.id) && !isBoots(it) }.maxByOrNull { itemValue(it, kit, needs) } ?: break
+            val cand = repo.items.values.filter { fitsHero(it, kit) && !build.contains(it.id) && !isBoots(it) }.maxByOrNull { itemValue(it, kit, needs, liveBonus) } ?: break
             build.add(cand.id); reasons[cand.id] = "добор по скейлу героя"
         }
-        // порядок покупки
         fun rank(id: String): Int {
-            val it = repo.items[id] ?: return 50; val t = it.type.lowercase(); val e = it.effects
+            val it = repo.items[id] ?: return 50; val e = it.effects
             if (isBoots(it)) return 0
             if (kit.traits.contains("earlygame") && (e.contains("physAtk") || e.contains("magicPower"))) return 1
             if (e.contains("armor") || e.contains("magicDef") || e.contains("hp")) return if (gs.goldDiff < 0) 2 else 4
             if (e.contains("revive") || e.contains("stasis")) return 5
             return 3
         }
-        build = ArrayList(build.sortedBy { rank(it) }.distinct().take(6))
-        val entries = build.map { BuildEntry(repo.items[it], reasons[it] ?: "") }
-        return BuildResult(entries, base?.spell, base?.emblem, needs, if (base != null) "live" else "computed")
+        val all = build.distinct().take(6)
+        val recommended = all.filter { !boughtSet.contains(it) }.sortedBy { rank(it) }
+        val entries = recommended.map { BuildEntry(repo.items[it], reasons[it] ?: "") }
+        val boughtEntries = boughtItems.map { BuildEntry(it, "куплено") }
+        return BuildResult(entries, boughtEntries, reference?.spell, reference?.emblem, needs, "computed", reference)
     }
 
     // ---- Подготовка ДО матча: эмблема, таланты, заклинание, ядро (порт core/index.js prep) ----
     suspend fun prep(heroId: String): PrepResult? {
         val hero = repo.byId(heroId) ?: return null
         val lane = hero.lanes.firstOrNull() ?: "gold"
-        val top = repo.builds(heroId, lane).maxByOrNull { it.pick }
+        val builds = repo.builds(heroId, lane)
+        val top = builds.maxByOrNull { it.pick }
         val emblems = repo.emblems()
         val talents = (top?.talents ?: emptyList()).map { emblems[it]?.name ?: "талант $it" }
-        var items = (top?.equipid ?: emptyList()).mapNotNull { repo.items[it] }
-        if (items.isEmpty()) items = solveBuild(hero, emptyList(), GameState(), emptyList()).items.mapNotNull { it.item }.take(4)
-        return PrepResult(hero, lane, if (top != null) "live" else "computed", top?.emblem, top?.spell, top?.win ?: 0.0, talents, items)
+        // Ядро ВЫЧИСЛЯЕТСЯ из параметров героя; эмблема/таланты/заклинание — из живой статистики.
+        val items = solveBuild(hero, emptyList(), GameState(), builds).items.mapNotNull { it.item }.take(4)
+        return PrepResult(hero, lane, "computed", top?.emblem, top?.spell, top?.win ?: 0.0, talents, items)
     }
 
-    // ---- ФАН-сборки: необычные, но рабочие под комбинации (порт core/fun.js) ----
-    private data class FunTheme(val id: String, val emoji: String, val title: String, val requires: List<String>, val dmg: String?, val focus: List<String>, val boots: String, val spell: String, val desc: String, val viability: String, val against: String, val funRating: Int)
-    private val funThemes = listOf(
-        FunTheme("drain_roam", "🧛", "Дренаж-роум («роум на лечение»)", listOf("sustain", "regen", "lifesteal", "spellvamp", "melee"), null,
+    // ---- ФАН-сборки: офф-роли, ВЫЧИСЛЯЕМЫЕ из кита героя + ситуативно под врагов ----
+    // Порт core/fun.js: скоринг = СКЕЙЛ героя (основа) + twist офф-роли + потребности.
+    private data class FunDirection(val id: String, val emoji: String, val title: String, val gate: List<String>, val dmg: String?, val twist: List<String>, val boots: String, val spell: String, val why: String, val idea: String, val funRating: Int)
+    private val funDirections = listOf(
+        FunDirection("drain_roam", "🧛", "Дренаж-роум («роум на лечение»)", listOf("sustain", "regen", "lifesteal", "spellvamp", "melee"), null,
             listOf("lifesteal", "spellVamp", "hp", "armor", "magicDef", "revive"), "roam", "Aegis / Revitalize",
-            "Ты не лечишь союзников, но тебя невозможно убить: тянешь урон и живёшь за счёт вампиризма и регена.",
-            "Когда команде нужен неубиваемый фронтлайн и сустейн, а хилера нет.", "поук-компы и затяжные файты", 4),
-        FunTheme("damage_tank", "💥", "Танк в урон", listOf("tanky"), null,
-            listOf("physAtk", "magicPower", "physPen", "magicPen", "crit", "burst"), "movement", "Execute / Flicker",
-            "Танк, который внезапно ваншотит. Контроль есть, а урон — сюрприз для врага.",
-            "Когда в команде уже есть фронтлайн и контроль, и ты хочешь снежный ком.", "тонкие керри без защиты", 5),
-        FunTheme("as_mage", "🌀", "Маг в скорость атаки", listOf("ranged", "poke"), "magic",
+            "сустейн/вамп в ките", "неубиваемый фронтлайн за счёт вампиризма и регена", 4),
+        FunDirection("damage_tank", "💥", "Танк в урон", listOf("tanky"), null,
+            listOf("physAtk", "magicPower", "physPen", "magicPen", "crit", "percentHP"), "movement", "Execute / Flicker",
+            "танковость + контроль", "танк, который внезапно ваншотит", 5),
+        FunDirection("as_mage", "🌀", "Маг в скорость атаки", listOf("ranged", "poke"), "magic",
             listOf("attackSpeed", "magicPower", "lifesteal", "percentHP"), "movement", "Flicker / Purify",
-            "Маг, который жжёт автоатаками (Перо небес + вампиризм). Кайтишь и не умираешь.",
-            "Против мили-компов, которых можно держать на дистанции.", "мили-дайв без дальнего боя", 4),
-        FunTheme("tank_mm", "🛡", "Стрелок-танк", listOf("ranged", "projectile"), null,
+            "дальний бой + пок", "маг, жгущий автоатаками", 4),
+        FunDirection("tank_mm", "🛡", "Стрелок-танк", listOf("ranged", "projectile"), null,
             listOf("hp", "armor", "magicDef", "percentHP", "attackSpeed"), "movement", "Aegis / Flicker",
-            "Стрелок, которого нельзя сфокусить: живучий ДПС с % уроном по танкам.",
-            "Против дайв-компов, когда команде нужен живучий керри.", "ассасины и дайв", 3),
-        FunTheme("ap_support", "✨", "Саппорт в бурст", listOf("heal", "shield"), "magic",
+            "дальний бой + projectile", "живучий ДПС стрелок", 3),
+        FunDirection("ap_support", "✨", "Саппорт в бурст", listOf("heal", "shield"), "magic",
             listOf("magicPower", "magicPen", "cdr", "burst"), "movement", "Flicker / Flameshot",
-            "Хилер, который закерриает: полный AP и пробой. Лечение бонусом, урон — основной.",
-            "Когда команде не хватает урона, а ты готов быть керри.", "тонкие команды без маг. защиты", 5),
+            "хил/щит + маг. урон", "хилер, который закерриает", 5),
     )
 
-    fun funBuilds(heroId: String): List<FunBuild> {
+    private fun describeThreat(p: ThreatProfile): String {
+        val parts = ArrayList<String>()
+        val heal = (p.tags["heal"] ?: 0) + (p.tags["regen"] ?: 0) + (p.tags["lifesteal"] ?: 0) + (p.tags["spellvamp"] ?: 0)
+        if (heal >= 2) parts.add("много лечения → антихил")
+        if ((p.dmg["phys"] ?: 0) >= 3) parts.add("физ. урон → броня")
+        if ((p.dmg["magic"] ?: 0) >= 3) parts.add("маг. урон → маг. защита")
+        if ((p.tags["tanky"] ?: 0) >= 2) parts.add("танки → пробой/%HP")
+        if ((p.tags["burst"] ?: 0) >= 3) parts.add("бурст → выживание")
+        return parts.joinToString("; ")
+    }
+
+    fun funBuilds(heroId: String, enemies: List<Hero> = emptyList(), gs: GameState = GameState()): List<FunBuild> {
         val hero = repo.byId(heroId) ?: return emptyList()
         val kit = repo.effectiveKit(hero)
         val itemList = repo.items.values.toList()
+        val profile = threatProfile(enemies)
+        val needs = computeNeeds(profile, gs)
         fun fitsFun(it: Item, dmg: String): Boolean {
             val e = it.effects; val t = it.type.lowercase()
             if (dmg == "phys" && (t.contains("magic") || e.contains("magicPower") || e.contains("magicPen"))) return false
@@ -270,24 +309,37 @@ class CoachEngine(private val repo: DataRepository) {
             return t.contains("movement") || Regex("boots|ботинк", RegexOption.IGNORE_CASE).containsMatchIn(n)
         }
         val out = ArrayList<FunBuild>()
-        for (theme in funThemes) {
-            if (theme.requires.none { it in kit.traits }) continue
-            if (theme.dmg != null && theme.dmg != kit.dmg && kit.dmg != "mixed") continue
-            val dmg = theme.dmg ?: kit.dmg
+        for (d in funDirections) {
+            if (d.gate.none { it in kit.traits }) continue
+            if (d.dmg != null && d.dmg != kit.dmg && kit.dmg != "mixed") continue
+            val dmg = d.dmg ?: kit.dmg
             fun score(it: Item): Int {
                 var v = 0
-                for (e in it.effects) { val fi = theme.focus.indexOf(e); if (fi >= 0) v += if (fi < 2) 5 else 3 }
-                if (!fitsFun(it, dmg)) v -= 20
+                for (e in it.effects) {
+                    val m = repo.rules.itemEffectNeeds[e]
+                    if (m?.scaling != null && kit.scaling.contains(m.scaling)) v += 4 // СКЕЙЛ героя — основа
+                    val ti = d.twist.indexOf(e); if (ti >= 0) v += if (ti < 2) 3 else 2
+                    for ((need, info) in needs) if (needEffect(need) == e) v += 2 * info.intensity
+                }
+                if (!fitsFun(it, dmg)) v -= 25
                 return v
             }
-            val boots = itemList.filter { isBootsKind(it, theme.boots) }.maxByOrNull { score(it) }
+            val boots = itemList.filter { isBootsKind(it, d.boots) }.maxByOrNull { score(it) }
             val rest = itemList.filter { !isBootsKind(it, "movement") && !isBootsKind(it, "roam") && fitsFun(it, dmg) }.sortedByDescending { score(it) }
             val build = ArrayList<Item>()
             if (boots != null) build.add(boots)
             for (it in rest) { if (build.size >= 6) break; if (!build.contains(it)) build.add(it) }
-            out.add(FunBuild(theme.id, theme.emoji, theme.title, theme.desc, hero,
-                build.map { FunItem(it, theme.focus.filter { f -> f in it.effects }.joinToString(", ").ifEmpty { "под тему" }) },
-                theme.spell, theme.viability, theme.against, theme.funRating))
+            val threat = describeThreat(profile)
+            val viability = "Кит позволяет: ${d.why}. " + if (threat.isNotEmpty()) "Ситуативно: $threat." else "Бери, когда команде нужен этот профиль, а не стандартная роль."
+            out.add(FunBuild(d.id, d.emoji, d.title, "${d.idea}. Основано на ките героя: ${d.why}.", hero,
+                build.map { it ->
+                    val why = ArrayList<String>()
+                    for (e in it.effects) { val m = repo.rules.itemEffectNeeds[e]; if (m?.scaling != null && kit.scaling.contains(m.scaling)) { why.add("скейл ${m.scaling}"); break } }
+                    val tw = d.twist.filter { f -> f in it.effects }; if (tw.isNotEmpty()) why.add(tw.take(2).joinToString(", "))
+                    for ((need, info) in needs) if (needEffect(need) in it.effects) { why.add(info.why); break }
+                    FunItem(it, why.joinToString(" · ").ifEmpty { "под тему и скейл" })
+                },
+                d.spell, viability, threat.ifEmpty { "под состав врага" }, d.funRating))
         }
         return out.sortedByDescending { it.funRating }
     }
