@@ -46,6 +46,9 @@ class ScreenAnalyzer(private val matcher: IconMatcher? = null) {
         val shopItems: Int,
     )
 
+    // Занят ли анализатор текущим кадром (захват не копирует новый кадр в это время).
+    fun isBusy(): Boolean = busy.get()
+
     fun analyze(bitmap: Bitmap, onResult: (ScreenState) -> Unit) {
         if (!busy.compareAndSet(false, true)) return  // предыдущий кадр ещё анализируется — пропускаем
         worker.execute {
