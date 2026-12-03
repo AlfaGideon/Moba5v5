@@ -124,7 +124,7 @@ export class CoachBrain {
     // Ядро ВЫЧИСЛЯЕТСЯ из параметров героя (не копия топ-сборки). Эмблема/таланты/
     // заклинание берём из живой агрегированной статистики — это данные по многим игрокам.
     const res = E.solveBuild({ myHero: hero, enemies: [], allies: [], gameState: {}, liveBuilds: builds, items: this.items, traits: this.traits, rules: this.rules, idx: this.idx });
-    const items = res.items.map((e) => e.item).filter(Boolean).slice(0, 4);
+    const items = res.items.map((e) => e.item).filter(Boolean);  // все 6 предметов сборки
     const rec = E.recommendEmblemSpell(hero, E.effectiveKit(hero, this.idx), {});
     return {
       hero, lane, source: 'computed',
@@ -161,7 +161,20 @@ export class CoachBrain {
     let liveBuilds = [];
     const lane = (myHero?.lanes && myHero.lanes[0]) || 'gold';
     try { liveBuilds = await this.client.builds(myHero.id, lane); } catch {}
-    return E.solveBuild({ myHero, enemies, allies, gameState, liveBuilds, items: this.items, traits: this.traits, rules: this.rules, idx: this.idx, bought: bought ?? this.bought });
+    const res = E.solveBuild({ myHero, enemies, allies, gameState, liveBuilds, items: this.items, traits: this.traits, rules: this.rules, idx: this.idx, bought: bought ?? this.bought });
+    // Таланты: из той же топ-сборки статистики, что и эмблема (как в подготовке).
+    res.talents = await this.talentsFor(liveBuilds);
+    return res;
+  }
+
+  // Таланты (тиры 1→3) по самой популярной живой сборке героя.
+  async talentsFor(liveBuilds) {
+    if (!this._emblems) { try { this._emblems = await this.client.emblems(); } catch { this._emblems = {}; } }
+    const top = [...(liveBuilds || [])].sort((a, b) => (b.pick || 0) - (a.pick || 0))[0] || null;
+    return (top?.talents || []).map((id) => {
+      const t = this._emblems[id] || {};
+      return { id, name: t.name || `талант ${id}`, icon: t.icon || '', tier: t.tier || 0, desc: t.desc || '' };
+    }).sort((a, b) => (a.tier || 9) - (b.tier || 9));
   }
 
   // Реакция на патч: наложить дельты (из парсера или вручную).
