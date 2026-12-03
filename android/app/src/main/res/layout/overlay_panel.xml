@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/panelRoot"
     android:layout_width="300dp"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_card"
@@ -11,10 +12,10 @@
         android:background="#14E8C15A"
         android:gravity="center_vertical"
         android:orientation="horizontal"
-        android:padding="12dp">
+        android:padding="10dp">
         <ImageView
-            android:layout_width="28dp"
-            android:layout_height="28dp"
+            android:layout_width="26dp"
+            android:layout_height="26dp"
             android:contentDescription="@string/app_name"
             android:src="@mipmap/ic_launcher" />
         <TextView
@@ -29,7 +30,7 @@
         <Button
             android:id="@+id/autoBtn"
             android:layout_width="wrap_content"
-            android:layout_height="32dp"
+            android:layout_height="30dp"
             android:background="@drawable/bg_chip"
             android:minWidth="0dp"
             android:paddingStart="8dp"
@@ -39,11 +40,49 @@
             android:textSize="10sp" />
         <Button
             android:id="@+id/panelClose"
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+            android:layout_width="34dp"
+            android:layout_height="34dp"
             android:background="@android:color/transparent"
             android:text="✕"
             android:textColor="@color/coach_mut" />
+    </LinearLayout>
+
+    <!-- Выбор героя прямо в виджете -->
+    <Button
+        android:id="@+id/heroPickBtn"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="8dp"
+        android:layout_marginEnd="8dp"
+        android:layout_marginTop="6dp"
+        android:background="@drawable/bg_chip"
+        android:text="🎯 Герой: не выбран ▾"
+        android:textColor="@color/coach_txt"
+        android:textSize="12sp" />
+    <LinearLayout
+        android:id="@+id/heroPickBox"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical"
+        android:paddingStart="8dp"
+        android:paddingEnd="8dp"
+        android:visibility="gone">
+        <EditText
+            android:id="@+id/heroSearch"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:background="@drawable/bg_input"
+            android:hint="Поиск героя…"
+            android:inputType="text"
+            android:padding="8dp"
+            android:textColor="@color/coach_txt"
+            android:textColorHint="@color/coach_mut"
+            android:textSize="12sp" />
+        <LinearLayout
+            android:id="@+id/heroPickList"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:orientation="vertical" />
     </LinearLayout>
 
     <LinearLayout
@@ -111,6 +150,7 @@
     </LinearLayout>
 
     <ScrollView
+        android:id="@+id/tipScroll"
         android:layout_width="match_parent"
         android:layout_height="320dp">
         <LinearLayout
