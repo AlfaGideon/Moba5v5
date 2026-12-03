@@ -36,7 +36,7 @@ class Updater(private val activity: Activity) {
         if (manual) toast(activity.getString(R.string.update_checking))
         scope.launch {
             val tagFull = withContext(Dispatchers.IO) { latestTag() }
-            if (tagFull == null) { if (manual) toast(activity.getString(R.string.update_fail)); return@launch }
+            if (tagFull == null) { if (manual) toast("${activity.getString(R.string.update_fail)}: $lastError"); return@launch }
             val version = tagFull.removePrefix("v")
             if (isNewer(version, currentVersion())) promptUpdate(version, apkUrl(tagFull))
             else if (manual) toast(activity.getString(R.string.update_none, currentVersion()))
@@ -60,7 +60,7 @@ class Updater(private val activity: Activity) {
         scope.launch {
             val file = withContext(Dispatchers.IO) { fetchApk(url) }
             dialog.dismiss()
-            if (file == null) { toast(activity.getString(R.string.update_fail)); return@launch }
+            if (file == null) { toast("${activity.getString(R.string.update_fail)}: $lastError"); return@launch }
             install(file)
         }
     }
@@ -91,6 +91,9 @@ class Updater(private val activity: Activity) {
     // Не используем api.github.com: у него лимит 60 запросов/час на IP без токена, и при
     // превышении обновление молча не работает. Вместо API берём редирект страницы
     // github.com/.../releases/latest — он не входит в API-лимит.
+    // Текст последней ошибки сети — показываем в сообщении, чтобы было видно причину.
+    @Volatile private var lastError = ""
+
     private fun latestTag(): String? = try {
         val conn = URL("https://github.com/$repo/releases/latest").openConnection() as HttpURLConnection
         try {
@@ -98,11 +101,20 @@ class Updater(private val activity: Activity) {
             conn.connectTimeout = 20000
             conn.readTimeout = 20000
             conn.setRequestProperty("User-Agent", "COACH-Android-Updater")
+            val code = conn.responseCode
             val loc = conn.getHeaderField("Location") ?: ""
             val m = Regex("/releases/tag/([^/?#]+)").find(loc)
-            m?.groupValues?.get(1)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+            if (m == null) {
+                lastError = "HTTP $code, адрес: ${loc.take(80).ifEmpty { "пусто" }}"
+                null
+            } else {
+                java.net.URLDecoder.decode(m.groupValues[1], "UTF-8")
+            }
         } finally { conn.disconnect() }
-    } catch (e: Exception) { null }
+    } catch (e: Exception) {
+        lastError = "${e.javaClass.simpleName}: ${e.message?.take(120) ?: "нет текста"}"
+        null
+    }
 
     // CI публикует APK с именем COACH-<tag>.apk (см. .github/workflows/android.yml).
     private fun apkUrl(tag: String): String =
@@ -115,8 +127,8 @@ class Updater(private val activity: Activity) {
         try {
             conn.inputStream.use { input -> out.outputStream().use { input.copyTo(it) } }
         } finally { conn.disconnect() }
-        if (out.length() > 0) out else null
-    } catch (e: Exception) { null }
+        if (out.length() > 0) out else { lastError = "файл пустой"; null }
+    } catch (e: Exception) { lastError = "${e.javaClass.simpleName}: ${e.message?.take(120) ?: ""}"; null }
 
     // HttpURLConnection не следует редиректам между протоколами/хостами автоматически —
     // GitHub отдаёт APK через редирект на подписанный URL, следуем вручную (до 5 переходов).
