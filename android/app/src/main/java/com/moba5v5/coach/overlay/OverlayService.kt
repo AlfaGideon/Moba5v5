@@ -347,6 +347,11 @@ class OverlayService : Service() {
                     res.items.forEachIndexed { i, e -> addItemTip(container, e.item, "${i + 1}. ${e.item?.ru ?: e.item?.name ?: "—"}", e.reason) { e.item?.let { app.toggleBought(it.id); renderTips() } } }
                     addIconTip(container, res.spellIcon, "⚔️ Заклинание: ${res.spell ?: "—"}", "")
                     addIconTip(container, res.emblemIcon, "🛡️ Эмблема: ${res.emblem ?: "—"}", "")
+                    val tal = engine.talentsFor(builds)
+                    if (tal.isNotEmpty()) {
+                        addTip(container, "Таланты (слот 1·2·3)", "", R.color.coach_gold2)
+                        tal.forEach { t -> addIconTip(container, t.icon, "${if (t.tier > 0) "${t.tier}. " else ""}${t.name}", t.desc.take(90)) }
+                    }
                 }
             }
             "prep" -> {
@@ -368,13 +373,25 @@ class OverlayService : Service() {
             "fun" -> {
                 val hero = resolveHero()
                 if (hero == null) { addTip(container, "Фан", "Открой экран героя в игре — COACH считает офф-роли из его кита.", R.color.coach_mut); return }
-                val builds = engine.funBuilds(hero.id, detectedEnemies, GameState(minute = if (minute > 0) minute else 10))
-                if (builds.isEmpty()) { addTip(container, "Фан", "Кит героя не позволяет офф-роли.", R.color.coach_mut); return }
-                for (b in builds.take(2)) {
-                    addTip(container, "${b.emoji} ${b.title} ${"★".repeat(b.funRating)}", b.desc, R.color.coach_gold2)
-                    addTip(container, "Когда зайдёт", "${b.viability} Против: ${b.against}.", R.color.coach_mut)
-                    b.items.forEach { fi -> addItemTip(container, fi.item, fi.item.ru.ifEmpty { fi.item.name }, fi.reason) }
-                    addTip(container, "Заклинание", b.spell, R.color.coach_mut)
+                scope.launch {
+                    // Эмблема, заклинание и таланты — как в подготовке героя.
+                    val p = engine.prep(hero.id)
+                    if (p != null) {
+                        addIconTip(container, p.emblemIcon, "🛡️ Эмблема: ${p.emblem ?: "—"}", "")
+                        if (p.talents.isNotEmpty()) {
+                            addTip(container, "Таланты (слот 1·2·3)", "", R.color.coach_gold2)
+                            p.talents.forEach { t -> addIconTip(container, t.icon, "${if (t.tier > 0) "${t.tier}. " else ""}${t.name}", t.desc.take(90)) }
+                        }
+                        addIconTip(container, p.spellIcon, "⚔️ Заклинание: ${p.spell ?: "—"}", "")
+                    }
+                    val builds = engine.funBuilds(hero.id, detectedEnemies, GameState(minute = if (minute > 0) minute else 10))
+                    if (builds.isEmpty()) { addTip(container, "Фан", "Кит героя не позволяет офф-роли.", R.color.coach_mut); return@launch }
+                    for (b in builds.take(2)) {
+                        addTip(container, "${b.emoji} ${b.title} ${"★".repeat(b.funRating)}", b.desc, R.color.coach_gold2)
+                        addTip(container, "Когда зайдёт", "${b.viability} Против: ${b.against}.", R.color.coach_mut)
+                        b.items.forEach { fi -> addItemTip(container, fi.item, fi.item.ru.ifEmpty { fi.item.name }, fi.reason) }
+                        addTip(container, "Заклинание", b.spell, R.color.coach_mut)
+                    }
                 }
             }
             "map" -> {

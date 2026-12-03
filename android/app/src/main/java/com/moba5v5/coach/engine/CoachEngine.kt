@@ -266,6 +266,16 @@ class CoachEngine(private val repo: DataRepository) {
         return BuildResult(entries, boughtEntries, reference?.spell ?: rec.second, reference?.emblem ?: rec.first, needs, "computed", reference, reference?.emblemIcon ?: "", reference?.spellIcon ?: "")
     }
 
+    // Таланты (слоты 1→3) по самой популярной живой сборке — для сборки и фана.
+    suspend fun talentsFor(builds: List<LiveBuild>): List<Talent> {
+        val top = builds.maxByOrNull { it.pick } ?: return emptyList()
+        val emblems = repo.emblems()
+        return top.talents.map { id ->
+            val e = emblems[id]
+            Talent(id, e?.name ?: "талант $id", e?.icon ?: "", e?.tier ?: 0, e?.desc ?: "")
+        }.sortedBy { if (it.tier == 0) 9 else it.tier }
+    }
+
     // ---- Подготовка ДО матча: эмблема, таланты, заклинание, ядро (порт core/index.js prep) ----
     suspend fun prep(heroId: String): PrepResult? {
         val hero = repo.byId(heroId) ?: return null
@@ -279,7 +289,7 @@ class CoachEngine(private val repo: DataRepository) {
             Talent(id, e?.name ?: "талант $id", e?.icon ?: "", e?.tier ?: 0, e?.desc ?: "")
         }.sortedBy { if (it.tier == 0) 9 else it.tier }
         // Ядро ВЫЧИСЛЯЕТСЯ из параметров героя; эмблема/заклинание — живой агрегат или по роли.
-        val items = solveBuild(hero, emptyList(), GameState(), builds).items.mapNotNull { it.item }.take(4)
+        val items = solveBuild(hero, emptyList(), GameState(), builds).items.mapNotNull { it.item }  // все 6 предметов сборки
         val rec = recommendEmblemSpell(hero, repo.effectiveKit(hero), emptyMap())
         return PrepResult(hero, lane, "computed", top?.emblem ?: rec.first, top?.spell ?: rec.second, top?.win ?: 0.0, talents, items, top?.emblemIcon ?: "", top?.spellIcon ?: "")
     }
