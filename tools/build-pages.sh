@@ -3,7 +3,7 @@
 # Пути переписываются в относительные, чтобы сайт работал под /<repo>/ (project pages).
 set -euo pipefail
 cd "$(dirname "$0")/.."
-OUT=_site
+OUT=_site  # сборка для GitHub Pages
 rm -rf "$OUT" && mkdir -p "$OUT"
 cp -r demo/. "$OUT/"
 cp -r core data uikit "$OUT/"
