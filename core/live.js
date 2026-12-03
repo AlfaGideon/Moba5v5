@@ -94,19 +94,22 @@ export class ArenaClient {
       pick: b.build_pick_rate || 0,
       emblem: b.emblem?.data?.emblemname || b.emblem?.data?.emblemattr?.emblemname || null,
       emblemId: b.emblem?.data?.emblemid || b.runeid || null,
+      emblemIcon: b.emblem?.data?.attriicon || null,
       talents: b.new_rune_skill || [],
       spell: b.battleskill?.data?.__data?.skillname || null,
+      spellIcon: b.battleskill?.data?.__data?.skillicon || null,
     })).filter((b) => b.equipid.length);
   }
 
-  // Каталог эмблем/талантов: id → имя (для вкладки Подготовка).
+  // Каталог талантов: ключ — giftid (именно его отдаёт new_rune_skill в сборках).
+  // tier (gifttiers) = слот таланта 1/2/3; icon = skillicon. Чтобы не гадать по номерам.
   async emblems() {
     const recs = await this._get('/academy/emblems', { size: 200 }, 'items');
     const map = {};
     for (const d of recs) {
       const sk = d.emblemskill || d;
-      const id = sk.skillid || d.giftid;
-      if (id) map[id] = { name: sk.skillname || d.emblemname, desc: sk.skilldesc_text || sk.skilldesc || '', icon: sk.skillicon || '' };
+      const id = d.giftid ?? sk.skillid;
+      if (id != null) map[id] = { name: sk.skillname || d.emblemname, desc: sk.skilldesc || sk.skilldesc_text || '', icon: sk.skillicon || '', tier: d.gifttiers || 0 };
     }
     return map;
   }

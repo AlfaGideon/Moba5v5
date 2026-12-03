@@ -77,6 +77,7 @@
       <div class="setup card">
         <h2>Твой герой</h2>
         <input class="hero-input" id="myHero" list="heroList" placeholder="например, Броди" />
+        <button class="ghost wide grid-pick-btn" id="myHeroGridBtn">🖼 Выбрать героя картинкой</button>
         <h2>Вражеская команда</h2>
         <div class="slots" id="buildEnemySlots"></div>
         <h2>Состояние игры</h2>
@@ -113,6 +114,7 @@
         <h2>Подготовка героя до матча</h2>
         <p class="note">Эмблема, таланты и заклинание — из живой агрегированной статистики патча. Ядро предметов ВЫЧИСЛЯЕТСЯ из параметров героя, а не копируется у топа.</p>
         <input class="hero-input" id="prepHero" list="heroList" placeholder="герой для подготовки" />
+        <button class="ghost wide grid-pick-btn" id="prepHeroGridBtn">🖼 Выбрать картинкой</button>
         <button class="primary" id="prepBtn">Подготовить</button>
         <button class="ghost wide" id="prepPoolBtn">Подготовить весь мой пул</button>
       </div>
@@ -132,6 +134,7 @@
         <h2>Фан-сборки 🎉</h2>
         <p class="note">Офф-роли, посчитанные из цифр самого героя: стрелок может пойти в роум-дренаж, танк — в урон. Предметы подбираются под скейл героя И под врагов ниже — ситуативно, не зашито.</p>
         <input class="hero-input" id="funHero" list="heroList" placeholder="герой" />
+        <button class="ghost wide grid-pick-btn" id="funHeroGridBtn">🖼 Выбрать картинкой</button>
         <h3>Враги (для ситуативности)</h3>
         <div class="slots" id="funEnemySlots"></div>
         <button class="primary" id="funBtn">Сгенерировать фан-сборки</button>
@@ -261,6 +264,17 @@
 <div id="bubblePanel" class="bubble-panel hidden">
   <div class="bp-head"><img src="/assets/logo-128.png" alt="" /><b>COACH</b><button id="bpClose">✕</button></div>
   <div id="bpBody" class="bp-body">Рассчитай драфт или сборку — подсказка появится здесь.</div>
+</div>
+
+<div class="hero-grid-modal" id="heroGridModal">
+  <div class="hero-grid-box">
+    <div class="hero-grid-head">
+      <b>Выбери героя картинкой</b>
+      <input class="hero-input" id="heroGridFilter" placeholder="фильтр (необязательно)" style="max-width:200px" />
+      <button class="ghost" id="heroGridClose">✕</button>
+    </div>
+    <div class="hero-grid" id="heroGrid"></div>
+  </div>
 </div>
 
 <script type="module" src="/js/app.js"></script>

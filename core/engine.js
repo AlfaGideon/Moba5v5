@@ -242,6 +242,7 @@ export function solveBuild(ctx) {
     reference = {
       items: (top.equipid || []).filter(has).map((id) => ({ item: has(id) })),
       win: top.win || null, pick: top.pick || null, spell: top.spell || null, emblem: top.emblem || null,
+      spellIcon: top.spellIcon || null, emblemIcon: top.emblemIcon || null,
     };
   }
   // Слабый живой сигнал: предмет из рабочих сборок (WR>50%) получает небольшой бонус,
@@ -314,6 +315,8 @@ export function solveBuild(ctx) {
     bought: boughtItems.map((it) => ({ item: it, reason: 'куплено' })),
     spell: reference?.spell || rec.spell,
     emblem: reference?.emblem || rec.emblem,
+    spellIcon: reference?.spellIcon || null,
+    emblemIcon: reference?.emblemIcon || null,
     emblemSpellSource: reference?.spell ? 'live' : 'computed',
     needs, profile, kit, reference,
     source: 'computed',

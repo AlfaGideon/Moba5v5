@@ -200,3 +200,23 @@ main{padding:18px 22px 60px}
 .bought-label{font-size:12px;color:var(--good);font-weight:600}
 .bought-chip{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;background:rgba(67,209,124,.1);border:1px solid rgba(67,209,124,.35);color:var(--txt);padding:4px 9px;border-radius:8px;cursor:pointer}
 .bought-chip:hover{background:rgba(255,93,108,.15);border-color:rgba(255,93,108,.4)}
+
+/* === Иконки эмблем/талантов/заклинаний + сетка героев === */
+.timg{width:24px;height:24px;border-radius:6px;object-fit:cover;vertical-align:middle}
+.es-chip{display:inline-flex;align-items:center;gap:6px;margin-right:12px}
+.talents-row{display:flex;flex-wrap:wrap;gap:6px;margin:8px 0}
+.talent-chip{display:inline-flex;align-items:center;gap:6px;font-size:11.5px;background:var(--bg2);border:1px solid var(--line);padding:4px 9px;border-radius:8px;color:var(--txt)}
+.talent-tier{display:inline-flex;align-items:center;justify-content:center;width:16px;height:16px;border-radius:50%;background:var(--gold);color:#1a1405;font-size:10px;font-weight:700}
+.se{display:inline-flex;align-items:center;gap:6px}
+
+.hero-grid-modal{position:fixed;inset:0;background:rgba(3,7,18,.82);display:none;align-items:center;justify-content:center;z-index:1000;padding:20px}
+.hero-grid-modal.open{display:flex}
+.hero-grid-box{background:var(--card);border:1px solid var(--line);border-radius:16px;max-width:760px;width:100%;max-height:82vh;display:flex;flex-direction:column;padding:16px}
+.hero-grid-head{display:flex;align-items:center;gap:10px;margin-bottom:12px}
+.hero-grid-head b{color:var(--gold2);flex:1}
+.hero-grid{display:grid;grid-template-columns:repeat(auto-fill,minmax(72px,1fr));gap:8px;overflow:auto;padding:4px}
+.hero-cell{display:flex;flex-direction:column;align-items:center;gap:4px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:6px;cursor:pointer}
+.hero-cell:hover{border-color:var(--gold)}
+.hero-cell img,.hero-cell .ph{width:52px;height:52px;border-radius:9px;object-fit:cover}
+.hero-cell span{font-size:10px;color:var(--mut);text-align:center;line-height:1.1;max-height:22px;overflow:hidden}
+.grid-pick-btn{font-size:12px;padding:6px 10px}

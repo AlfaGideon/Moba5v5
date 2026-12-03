@@ -78,11 +78,15 @@
             android:textColor="@color/coach_txt"
             android:textColorHint="@color/coach_mut"
             android:textSize="12sp" />
-        <LinearLayout
-            android:id="@+id/heroPickList"
+        <ScrollView
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:orientation="vertical" />
+            android:layout_height="170dp">
+            <LinearLayout
+                android:id="@+id/heroPickList"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical" />
+        </ScrollView>
     </LinearLayout>
 
     <LinearLayout

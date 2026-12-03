@@ -203,7 +203,7 @@ class CoachEngine(private val repo: DataRepository) {
         // Справка: популярная сборка топов (для сравнения).
         val top = liveBuilds.maxByOrNull { it.pick }
         val reference = top?.let { t ->
-            ReferenceBuild(t.equipid.filter { repo.items.containsKey(it) }.map { BuildEntry(repo.items[it], "") }, t.win, t.pick, t.spell, t.emblem)
+            ReferenceBuild(t.equipid.filter { repo.items.containsKey(it) }.map { BuildEntry(repo.items[it], "") }, t.win, t.pick, t.spell, t.emblem, t.emblemIcon, t.spellIcon)
         }
         // Слабый живой сигнал: предмет из рабочих сборок (WR>50%).
         val liveBonus = HashMap<String, Double>()
@@ -263,7 +263,7 @@ class CoachEngine(private val repo: DataRepository) {
         val entries = recommended.map { BuildEntry(repo.items[it], reasons[it] ?: "") }
         val boughtEntries = boughtItems.map { BuildEntry(it, "куплено") }
         val rec = recommendEmblemSpell(myHero, kit, needs)
-        return BuildResult(entries, boughtEntries, reference?.spell ?: rec.second, reference?.emblem ?: rec.first, needs, "computed", reference)
+        return BuildResult(entries, boughtEntries, reference?.spell ?: rec.second, reference?.emblem ?: rec.first, needs, "computed", reference, reference?.emblemIcon ?: "", reference?.spellIcon ?: "")
     }
 
     // ---- Подготовка ДО матча: эмблема, таланты, заклинание, ядро (порт core/index.js prep) ----
@@ -273,11 +273,15 @@ class CoachEngine(private val repo: DataRepository) {
         val builds = repo.builds(heroId, lane)
         val top = builds.maxByOrNull { it.pick }
         val emblems = repo.emblems()
-        val talents = (top?.talents ?: emptyList()).map { emblems[it]?.name ?: "талант $it" }
+        // Таланты — объекты с иконкой и слотом (tier), сортировка по слоту 1/2/3.
+        val talents = (top?.talents ?: emptyList()).map { id ->
+            val e = emblems[id]
+            Talent(id, e?.name ?: "талант $id", e?.icon ?: "", e?.tier ?: 0, e?.desc ?: "")
+        }.sortedBy { if (it.tier == 0) 9 else it.tier }
         // Ядро ВЫЧИСЛЯЕТСЯ из параметров героя; эмблема/заклинание — живой агрегат или по роли.
         val items = solveBuild(hero, emptyList(), GameState(), builds).items.mapNotNull { it.item }.take(4)
         val rec = recommendEmblemSpell(hero, repo.effectiveKit(hero), emptyMap())
-        return PrepResult(hero, lane, "computed", top?.emblem ?: rec.first, top?.spell ?: rec.second, top?.win ?: 0.0, talents, items)
+        return PrepResult(hero, lane, "computed", top?.emblem ?: rec.first, top?.spell ?: rec.second, top?.win ?: 0.0, talents, items, top?.emblemIcon ?: "", top?.spellIcon ?: "")
     }
 
     // ---- ФАН-сборки: офф-роли, ВЫЧИСЛЯЕМЫЕ из кита героя + ситуативно под врагов ----

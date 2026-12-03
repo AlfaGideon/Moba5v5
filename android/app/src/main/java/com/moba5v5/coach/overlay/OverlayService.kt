@@ -30,6 +30,7 @@ import com.moba5v5.coach.CoachApp
 import com.moba5v5.coach.R
 import com.moba5v5.coach.analysis.IconMatcher
 import com.moba5v5.coach.analysis.ScreenAnalyzer
+import com.moba5v5.coach.analysis.TesseractOcr
 import com.moba5v5.coach.capture.ScreenCaptureManager
 import com.moba5v5.coach.data.GameState
 import com.moba5v5.coach.data.Hero
@@ -91,6 +92,8 @@ class OverlayService : Service() {
                 app.repo.refreshLive()
                 matcher.build(app.repo.catalog, app.repo.items.values, ImageLoader.get(this@OverlayService))
             }
+            // Tesseract (русский OCR) — тяжёлая инициализация в фоне, не блокирует UI.
+            try { analyzer.tess = TesseractOcr(this@OverlayService) } catch (_: Exception) {}
         }
     }
 
@@ -252,24 +255,33 @@ class OverlayService : Service() {
         imm.hideSoftInputFromWindow(v.windowToken, 0)
     }
 
-    // Список героев под поиск; тап выбирает героя и виджет подстраивается.
+    // Сетка героев картинками (4 в ряд); тап по портрету выбирает героя — без опечаток в названиях.
     private fun renderHeroPicker(query: String) {
         val list = panel?.findViewById<LinearLayout>(R.id.heroPickList) ?: return
         list.removeAllViews()
         val repo = (application as CoachApp).repo
         val q = com.moba5v5.coach.data.DataRepository.norm(query)
-        val heroes = repo.catalog.filter { q.isEmpty() || com.moba5v5.coach.data.DataRepository.norm(it.ru).contains(q) || com.moba5v5.coach.data.DataRepository.norm(it.name).contains(q) }.take(6)
-        for (h in heroes) {
-            val row = LinearLayout(this)
-            row.orientation = LinearLayout.HORIZONTAL; row.gravity = Gravity.CENTER_VERTICAL
-            row.setPadding(0, 4, 0, 4)
+        val heroes = repo.catalog.filter { q.isEmpty() || com.moba5v5.coach.data.DataRepository.norm(it.ru).contains(q) || com.moba5v5.coach.data.DataRepository.norm(it.name).contains(q) }.take(24)
+        var row: LinearLayout? = null
+        heroes.forEachIndexed { idx, h ->
+            if (idx % 4 == 0) {
+                row = LinearLayout(this)
+                row!!.orientation = LinearLayout.HORIZONTAL
+                list.addView(row)
+            }
+            val cell = LinearLayout(this)
+            cell.orientation = LinearLayout.VERTICAL; cell.gravity = Gravity.CENTER_HORIZONTAL
+            cell.layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            cell.setPadding(dp(2), dp(4), dp(2), dp(4))
             val iv = ImageView(this)
-            iv.layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(8) }
+            iv.layoutParams = LinearLayout.LayoutParams(dp(48), dp(48))
+            iv.scaleType = ImageView.ScaleType.CENTER_CROP
             ImageLoader.get(this).load(h.head, iv)
             val tv = TextView(this)
-            tv.text = h.ru.ifEmpty { h.name }; tv.setTextColor(getColor(R.color.coach_txt)); tv.textSize = 12f
-            row.addView(iv); row.addView(tv)
-            row.setOnClickListener {
+            tv.text = h.ru.ifEmpty { h.name }; tv.setTextColor(getColor(R.color.coach_mut)); tv.textSize = 9f
+            tv.gravity = Gravity.CENTER; tv.maxLines = 2
+            cell.addView(iv); cell.addView(tv)
+            cell.setOnClickListener {
                 myHeroId = h.id; myHeroName = h.ru.ifEmpty { h.name }
                 panel?.findViewById<LinearLayout>(R.id.heroPickBox)?.visibility = View.GONE
                 panel?.findViewById<Button>(R.id.heroPickBtn)?.text = "🎯 Герой: $myHeroName ▾"
@@ -277,7 +289,7 @@ class OverlayService : Service() {
                 setPanelFocusable(false)
                 renderTips()
             }
-            list.addView(row)
+            row!!.addView(cell)
         }
     }
 
@@ -333,8 +345,8 @@ class OverlayService : Service() {
                     }
                     addTip(container, "Докупить (нажми — отметить купленным)", "", R.color.coach_gold2)
                     res.items.forEachIndexed { i, e -> addItemTip(container, e.item, "${i + 1}. ${e.item?.ru ?: e.item?.name ?: "—"}", e.reason) { e.item?.let { app.toggleBought(it.id); renderTips() } } }
-                    addTip(container, "⚔️ Заклинание", res.spell ?: "—", R.color.coach_gold2)
-                    addTip(container, "🛡️ Эмблема", res.emblem ?: "—", R.color.coach_gold2)
+                    addIconTip(container, res.spellIcon, "⚔️ Заклинание: ${res.spell ?: "—"}", "")
+                    addIconTip(container, res.emblemIcon, "🛡️ Эмблема: ${res.emblem ?: "—"}", "")
                 }
             }
             "prep" -> {
@@ -344,9 +356,12 @@ class OverlayService : Service() {
                     val p = engine.prep(hero.id)
                     if (p == null) { addTip(container, "Подготовка", "Герой не найден.", R.color.coach_mut); return@launch }
                     addHeroTip(container, hero, "Подготовка: ${hero.ru.ifEmpty { hero.name }}", "ядро из параметров героя")
-                    if (p.emblem != null) addTip(container, "Эмблема", p.emblem, R.color.coach_txt)
-                    if (p.talents.isNotEmpty()) addTip(container, "Таланты", p.talents.joinToString(" · "), R.color.coach_txt)
-                    if (p.spell != null) addTip(container, "Заклинание", p.spell, R.color.coach_txt)
+                    addIconTip(container, p.emblemIcon, "🛡️ Эмблема: ${p.emblem ?: "—"}", "")
+                    if (p.talents.isNotEmpty()) {
+                        addTip(container, "Таланты (слот 1·2·3)", "", R.color.coach_gold2)
+                        p.talents.forEach { t -> addIconTip(container, t.icon, "${if (t.tier > 0) "${t.tier}. " else ""}${t.name}", t.desc.take(90)) }
+                    }
+                    addIconTip(container, p.spellIcon, "⚔️ Заклинание: ${p.spell ?: "—"}", "")
                     p.items.forEachIndexed { i, it -> addItemTip(container, it, "ядро ${i + 1}: ${it.ru.ifEmpty { it.name }}", "") }
                 }
             }
@@ -391,13 +406,18 @@ class OverlayService : Service() {
 
     // Совет с иконкой предмета (визуальное узнавание) + клик для отметки «куплено».
     private fun addItemTip(container: LinearLayout, item: Item?, title: String, reason: String, onClick: (() -> Unit)? = null) {
+        addIconTip(container, item?.icon, title, reason, onClick)
+    }
+
+    // Совет с произвольной иконкой (предмет/эмблема/талант/заклинание) по URL из API.
+    private fun addIconTip(container: LinearLayout, iconUrl: String?, title: String, reason: String, onClick: (() -> Unit)? = null) {
         val row = LinearLayout(this)
         row.orientation = LinearLayout.HORIZONTAL; row.gravity = Gravity.CENTER_VERTICAL
         row.setPadding(0, 5, 0, 5)
         val iv = ImageView(this)
         iv.layoutParams = LinearLayout.LayoutParams(dp(30), dp(30)).apply { marginEnd = dp(8) }
         iv.scaleType = ImageView.ScaleType.CENTER_CROP
-        ImageLoader.get(this).load(item?.icon, iv)
+        ImageLoader.get(this).load(iconUrl, iv)
         val tv = TextView(this)
         tv.text = if (reason.isEmpty()) title else "$title\n$reason"
         tv.setTextColor(getColor(R.color.coach_txt)); tv.textSize = 12f
@@ -428,6 +448,7 @@ class OverlayService : Service() {
         super.onDestroy()
         capture?.stop()
         scope.cancel()
+        try { analyzer.tess?.close() } catch (_: Exception) {}
         try { bubble?.let { wm.removeView(it) }; panel?.let { wm.removeView(it) } } catch (_: Exception) {}
     }
 }

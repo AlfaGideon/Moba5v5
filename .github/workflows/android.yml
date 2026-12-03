@@ -7,6 +7,9 @@ on:
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,13 +43,44 @@ jobs:
           yes | "$SDKM" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
           "$SDKM" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Build debug APK
+      - name: Decode fixed release keystore (single secret)
+        env:
+          KS_B64: ${{ secrets.COACH_KEYSTORE_BASE64 }}
+        run: |
+          if [ -n "$KS_B64" ]; then
+            echo "$KS_B64" | base64 -d > "$RUNNER_TEMP/coach-release.jks"
+            echo "COACH_KEYSTORE_FILE=$RUNNER_TEMP/coach-release.jks" >> "$GITHUB_ENV"
+            echo "Fixed release keystore decoded — APK signed with the persistent key (alias/password 'coach')."
+          else
+            echo "::warning::COACH_KEYSTORE_BASE64 is not set — building with an ephemeral debug key. OTA updates will NOT install over previous builds until you add this ONE secret."
+          fi
+
+      - name: Build release APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: ./gradlew assembleRelease --no-daemon --stacktrace
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: COACH-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: COACH-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+
+      - name: Publish OTA release (main only)
+        if: github.ref == 'refs/heads/main'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android/app/build.gradle.kts)
+          TAG="v$VER"
+          cp "$APK" "COACH-$TAG.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "COACH-$TAG.apk" --clobber
+          else
+            gh release create "$TAG" "COACH-$TAG.apk" \
+              --title "COACH $TAG" \
+              --notes "OTA-обновление COACH $TAG. Подписано фиксированным ключом — устанавливается поверх прежней версии с сохранением данных." \
+              --target "$GITHUB_SHA"
+          fi

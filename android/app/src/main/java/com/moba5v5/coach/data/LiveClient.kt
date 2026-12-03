@@ -85,13 +85,16 @@ class LiveClient {
             val eq = b.optJSONArray("equipid")?.let { a -> (0 until a.length()).map { i -> a.getInt(i).toString() } } ?: emptyList()
             if (eq.isEmpty()) null else {
                 val emData = b.optJSONObject("emblem")?.optJSONObject("data")
+                val bsData = b.optJSONObject("battleskill")?.optJSONObject("data")?.optJSONObject("__data")
                 val talents = b.optJSONArray("new_rune_skill")?.let { a -> (0 until a.length()).map { i -> a.get(i).toString() } } ?: emptyList()
                 LiveBuild(
                     eq, b.optDouble("build_win_rate", 0.0), b.optDouble("build_pick_rate", 0.0),
                     emData?.optString("emblemname")?.ifEmpty { emData.optJSONObject("emblemattr")?.optString("emblemname") },
-                    b.optJSONObject("battleskill")?.optJSONObject("data")?.optJSONObject("__data")?.optString("skillname"),
+                    bsData?.optString("skillname"),
                     emData?.optString("emblemid")?.ifEmpty { b.optString("runeid") } ?: "",
-                    talents
+                    talents,
+                    emData?.optString("attriicon") ?: "",
+                    bsData?.optString("skillicon") ?: ""
                 )
             }
         }
@@ -102,9 +105,12 @@ class LiveClient {
         val out = HashMap<String, Emblem>()
         for (d in recData(get("/academy/emblems", mapOf("size" to "200")))) {
             val sk = d.optJSONObject("emblemskill") ?: d
-            val id = sk.optString("skillid").ifEmpty { d.optString("giftid") }
+            // Ключ — giftid (его отдаёт new_rune_skill в сборках), tier = gifttiers (слот 1/2/3).
+            val id = d.optString("giftid").ifEmpty { sk.optString("skillid") }
             if (id.isEmpty()) continue
-            out[id] = Emblem(id, sk.optString("skillname").ifEmpty { d.optString("emblemname") }, sk.optString("skilldesc_text").ifEmpty { sk.optString("skilldesc") })
+            out[id] = Emblem(id, sk.optString("skillname").ifEmpty { d.optString("emblemname") },
+                sk.optString("skilldesc").ifEmpty { sk.optString("skilldesc_text") },
+                sk.optString("skillicon"), d.optInt("gifttiers", 0))
         }
         return out
     }

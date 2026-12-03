@@ -1,0 +1,18 @@
+# Signing keystores — NEVER commit (the fixed release key lives only in GitHub Secrets)
+*.jks
+*.keystore
+coach-release.jks
+
+# Android build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.kotlin/
+
+# Node / demo
+node_modules/
+
+# OS / editor
+.DS_Store
+*.log
