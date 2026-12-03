@@ -44,6 +44,7 @@ jobs:
           "$SDKM" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
       - name: Decode fixed release keystore (single secret)
+        id: keystore
         env:
           KS_B64: ${{ secrets.COACH_KEYSTORE_BASE64 }}
         run: |
@@ -64,8 +65,10 @@ jobs:
           fi
           if [ "$USE" = "1" ]; then
             echo "COACH_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
             echo "Fixed release keystore validated — APK will be signed with the persistent key."
           else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
             rm -f "$KS"
           fi
 
@@ -94,8 +97,8 @@ jobs:
           path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
 
-      - name: Publish OTA release (main only)
-        if: github.ref == 'refs/heads/main'
+      - name: Publish OTA release (main only, fixed-key signed only)
+        if: github.ref == 'refs/heads/main' && steps.keystore.outputs.signed == 'true'
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
