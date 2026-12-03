@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Лёгкая тема на встроенной Material (без зависимостей AppCompat/Material lib). -->
+    <style name="Theme.Coach" parent="android:Theme.Material.NoActionBar">
+        <item name="android:colorPrimary">@color/coach_gold</item>
+        <item name="android:colorPrimaryDark">@color/coach_bg</item>
+        <item name="android:colorAccent">@color/coach_blue</item>
+        <item name="android:windowBackground">@color/coach_bg</item>
+        <item name="android:statusBarColor">@color/coach_bg</item>
+        <item name="android:navigationBarColor">@color/coach_bg</item>
+        <item name="android:textColorPrimary">@color/coach_txt</item>
+        <item name="android:textColorSecondary">@color/coach_mut</item>
+        <item name="android:colorButtonNormal">@color/coach_card2</item>
+        <item name="android:editTextColor">@color/coach_txt</item>
+        <item name="android:textColorHint">@color/coach_mut</item>
+    </style>
+</resources>

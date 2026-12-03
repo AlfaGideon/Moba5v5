@@ -1,0 +1,204 @@
+<!DOCTYPE html>
+<html lang="ru">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<title>COACH — умный ассистент MLBB</title>
+<link rel="icon" href="/assets/logo-128.png" />
+<link rel="stylesheet" href="/uikit/coach.css" />
+</head>
+<body>
+<header class="top">
+  <div class="brand">
+    <img src="/assets/logo-128.png" alt="COACH" class="logo" />
+    <div>
+      <h1>COACH</h1>
+      <p class="sub">умный ассистент Mobile Legends · движок рассуждений, не таблицы</p>
+    </div>
+  </div>
+  <div class="status" id="status">
+    <span class="dot" id="statusDot"></span>
+    <span id="statusText">загрузка…</span>
+    <select id="rankSel" title="Ранг статистики">
+      <option value="mythic">Мифик</option>
+      <option value="glory">Миф. Слава</option>
+      <option value="honor">Миф. Честь</option>
+      <option value="legend">Легенда</option>
+      <option value="epic">Эпик</option>
+      <option value="all">Все</option>
+    </select>
+    <button id="refreshBtn" class="ghost" title="Обновить живые данные">⟳</button>
+  </div>
+</header>
+
+<nav class="tabs">
+  <button class="tab active" data-tab="draft">🎯 Драфт</button>
+  <button class="tab" data-tab="build">🛠 Сборка</button>
+  <button class="tab" data-tab="patch">📈 Патч</button>
+  <button class="tab" data-tab="account">👤 Аккаунт</button>
+  <button class="tab" data-tab="how">🧠 Как это работает</button>
+</nav>
+
+<main>
+  <!-- ДРАФТ -->
+  <section class="panel active" id="tab-draft">
+    <div class="cols">
+      <div class="setup card">
+        <h2>Твоя позиция</h2>
+        <div class="lane-row" id="laneRow"></div>
+        <h2>Враги <span class="hint">кого забанили/запикали</span></h2>
+        <div class="slots" id="enemySlots"></div>
+        <h2>Союзники <span class="hint">необязательно</span></h2>
+        <div class="slots" id="allySlots"></div>
+        <button class="primary" id="calcDraft">Рассчитать контрпики и баны</button>
+        <button class="ghost" id="sampleDraft">Пример драфта</button>
+      </div>
+      <div class="results">
+        <div class="card">
+          <h2>Контрпики <span class="hint">механики × данные Moonton × мета</span></h2>
+          <div id="counterList" class="sugg"></div>
+        </div>
+        <div class="card">
+          <h2>Баны под твою линию</h2>
+          <div id="banList" class="sugg"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- СБОРКА -->
+  <section class="panel" id="tab-build">
+    <div class="cols">
+      <div class="setup card">
+        <h2>Твой герой</h2>
+        <input class="hero-input" id="myHero" list="heroList" placeholder="например, Броди" />
+        <h2>Вражеская команда</h2>
+        <div class="slots" id="buildEnemySlots"></div>
+        <h2>Состояние игры</h2>
+        <label class="slider">Минута: <b id="minuteVal">10</b>
+          <input type="range" id="minute" min="1" max="25" value="10" />
+        </label>
+        <label class="slider">Золото: <b id="goldVal">равно</b>
+          <input type="range" id="gold" min="-5000" max="5000" step="500" value="0" />
+        </label>
+        <label class="slider">Раскормлен враг:
+          <select id="fedEnemy"><option value="">нет</option></select>
+        </label>
+        <button class="primary" id="calcBuild">Пересчитать сборку</button>
+        <button class="ghost" id="sampleBuild">Пример матча</button>
+        <p class="note">Меняй врагов и состояние — сборка пересчитывается под матч, а не берётся из списка.</p>
+      </div>
+      <div class="results">
+        <div class="card">
+          <h2>Сборка <span class="hint" id="buildSource"></span></h2>
+          <div id="needsRow" class="chips"></div>
+          <div id="buildList" class="build"></div>
+          <div id="spellEmblem" class="spell-emblem"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- ПАТЧ -->
+  <section class="panel" id="tab-patch">
+    <div class="cols">
+      <div class="setup card">
+        <h2>Реакция на патч</h2>
+        <p class="note">Движок реагирует на патчи двумя путями: (1) тренды винрейта показывают баф/нерф из реальных данных; (2) патчноуты парсятся в дельты для мгновенной реакции.</p>
+        <h3>Детектор по трендам</h3>
+        <div class="row">
+          <input class="hero-input" id="trendHero" list="heroList" placeholder="герой" />
+          <button class="ghost" id="trendBtn">Проверить тренд</button>
+        </div>
+        <div id="trendResult"></div>
+        <h3>Парсер патчноутов</h3>
+        <textarea id="patchText" rows="6" placeholder="Вставь текст патчноута…"></textarea>
+        <div class="row">
+          <button class="ghost" id="samplePatch">Пример патчноута</button>
+          <button class="ghost" id="parsePatch">Разобрать</button>
+          <button class="primary" id="applyPatch">Применить дельты</button>
+          <button class="ghost" id="resetPatch">Сбросить</button>
+        </div>
+        <div id="deltaList"></div>
+      </div>
+      <div class="results">
+        <div class="card">
+          <h2>Что изменилось</h2>
+          <div id="patchImpact" class="sugg"></div>
+          <p class="note">После применения дельт вернись во вкладку «Драфт» — рекомендации пересчитаются с учётом бафов/нерфов.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- АККАУНТ -->
+  <section class="panel" id="tab-account">
+    <div class="cols">
+      <div class="setup card">
+        <h2>Подключение аккаунта Moonton</h2>
+        <p class="note">Вход через официальный код во внутриигровой почте — без пароля. COACH получит твой ранг, частых героев и личный винрейт, чтобы давать рекомендации под тебя.</p>
+        <div id="accConnect">
+          <label class="slider">Game ID (role_id)<input class="hero-input" id="roleId" placeholder="например, 123456789" /></label>
+          <label class="slider">Server ID (zone_id)<input class="hero-input" id="zoneId" placeholder="например, 5001" /></label>
+          <button class="ghost" id="sendCode">Отправить код в игру</button>
+          <div id="vcRow" class="hidden">
+            <label class="slider">Код из внутриигровой почты<input class="hero-input" id="vc" placeholder="6 цифр" /></label>
+            <button class="primary" id="loginBtn">Войти</button>
+          </div>
+          <p class="note" id="accMsg"></p>
+        </div>
+        <div id="accConnected" class="hidden">
+          <div id="accProfile"></div>
+          <label class="slider"><input type="checkbox" id="personalize" checked /> Учитывать мой пул героев в рекомендациях</label>
+          <button class="ghost" id="logoutBtn">Выйти</button>
+        </div>
+        <h3>Live-матч</h3>
+        <p class="note">Публичного API для просмотра матча в реальном времени нет. Его читает захват экрана в Android-приложении (MediaProjection + OCR). Аккаунт даёт персонализацию, экран — текущую ситуацию.</p>
+      </div>
+      <div class="results">
+        <div class="card">
+          <h2>Твои частые герои <span class="hint">личный винрейт за сезон</span></h2>
+          <div id="poolList" class="sugg"></div>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- КАК ЭТО РАБОТАЕТ -->
+  <section class="panel" id="tab-how">
+    <div class="card how">
+      <h2>Почему это не захардкоженные таблицы</h2>
+      <div class="layers">
+        <div class="layer l1"><b>Слой 1 · Живые данные</b><p>Официальная статистика Moonton: винрейт/пикрейт/банрейт по рангам, контрпики из реальных матчей, сборки топов, каталог предметов, тренды по дням. Обновляется само, кэшируется, работает офлайн из снимка.</p></div>
+        <div class="layer l2"><b>Слой 2 · Механики</b><p>Не «X контрит Y», а свойства кита (рывок, хил, подавление, истинный урон…) и законы взаимодействия (антихил бьёт хил, подавление бьёт мобильность…). Это физика игры — она не меняется от патча. Меняется только при реворке, тогда обновляется через патч-пайплайн.</p></div>
+        <div class="layer l3"><b>Слой 3 · Решатель</b><p>Вычисляет контрпики, баны и сборку под конкретный матч из слоёв 1+2. Сборка = живое ядро топов + адаптация flex-слотов под профиль угроз врага и состояние игры. Каждая рекомендация объясняется.</p></div>
+      </div>
+      <h3>Источники данных</h3>
+      <ul>
+        <li>Официальный рейтинг Moonton (mobilelegends.com/rank) через открытый API Rone Arena (CORS открыт).</li>
+        <li>Контры и синергии — из миллионов реальных матчей, пересчитываются каждый патч.</li>
+        <li>Сборки топов с винрейтом — что реально работает в текущем патче.</li>
+        <li>Эффекты предметов парсятся из живых описаний в рантайме.</li>
+      </ul>
+      <h3>Новые герои</h3>
+      <p>Герои, которых нет в слое механик (например, свежие релизы), работают через живые данные Moonton + средний профиль роли. Ничего не ломается и не требует ручного добавления.</p>
+      <h3>Дальше</h3>
+      <p>Этот же движок переносится в Kotlin для Android-приложения: плавающий виджет поверх игры, захват экрана (MediaProjection), OCR/распознавание и те же рекомендации в реальном времени.</p>
+    </div>
+  </section>
+</main>
+
+<datalist id="heroList"></datalist>
+
+<!-- Плавающий виджет (тизер оверлея) -->
+<div id="bubble" class="bubble" title="COACH">
+  <img src="/assets/logo-128.png" alt="" />
+</div>
+<div id="bubblePanel" class="bubble-panel hidden">
+  <div class="bp-head"><img src="/assets/logo-128.png" alt="" /><b>COACH</b><button id="bpClose">✕</button></div>
+  <div id="bpBody" class="bp-body">Рассчитай драфт или сборку — подсказка появится здесь.</div>
+</div>
+
+<script type="module" src="/js/app.js"></script>
+</body>
+</html>
