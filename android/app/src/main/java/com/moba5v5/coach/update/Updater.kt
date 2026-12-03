@@ -15,7 +15,6 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.net.HttpURLConnection
 import java.net.URL
@@ -36,15 +35,10 @@ class Updater(private val activity: Activity) {
     fun check(manual: Boolean) {
         if (manual) toast(activity.getString(R.string.update_checking))
         scope.launch {
-            val rel = withContext(Dispatchers.IO) { latestRelease() }
-            if (rel == null) { if (manual) toast(activity.getString(R.string.update_fail)); return@launch }
-            val tag = rel.optString("tag_name").removePrefix("v")
-            val apk = findApkUrl(rel)
-            if (apk == null || tag.isEmpty()) {
-                if (manual) toast(activity.getString(R.string.update_none, currentVersion()))
-                return@launch
-            }
-            if (isNewer(tag, currentVersion())) promptUpdate(tag, apk)
+            val tagFull = withContext(Dispatchers.IO) { latestTag() }
+            if (tagFull == null) { if (manual) toast(activity.getString(R.string.update_fail)); return@launch }
+            val version = tagFull.removePrefix("v")
+            if (isNewer(version, currentVersion())) promptUpdate(version, apkUrl(tagFull))
             else if (manual) toast(activity.getString(R.string.update_none, currentVersion()))
         }
     }
@@ -94,20 +88,25 @@ class Updater(private val activity: Activity) {
     }
 
     // ---- Сеть (на IO-потоке) ----
-    private fun latestRelease(): JSONObject? = try {
-        val body = httpGet("https://api.github.com/repos/$repo/releases/latest")
-        if (body.isNotEmpty()) JSONObject(body) else null
+    // Не используем api.github.com: у него лимит 60 запросов/час на IP без токена, и при
+    // превышении обновление молча не работает. Вместо API берём редирект страницы
+    // github.com/.../releases/latest — он не входит в API-лимит.
+    private fun latestTag(): String? = try {
+        val conn = URL("https://github.com/$repo/releases/latest").openConnection() as HttpURLConnection
+        try {
+            conn.instanceFollowRedirects = false
+            conn.connectTimeout = 20000
+            conn.readTimeout = 20000
+            conn.setRequestProperty("User-Agent", "COACH-Android-Updater")
+            val loc = conn.getHeaderField("Location") ?: ""
+            val m = Regex("/releases/tag/([^/?#]+)").find(loc)
+            m?.groupValues?.get(1)?.let { java.net.URLDecoder.decode(it, "UTF-8") }
+        } finally { conn.disconnect() }
     } catch (e: Exception) { null }
 
-    private fun findApkUrl(rel: JSONObject): String? {
-        val assets = rel.optJSONArray("assets") ?: return null
-        for (i in 0 until assets.length()) {
-            val a = assets.getJSONObject(i)
-            val name = a.optString("name")
-            if (name.endsWith(".apk")) return a.optString("browser_download_url").ifEmpty { null }
-        }
-        return null
-    }
+    // CI публикует APK с именем COACH-<tag>.apk (см. .github/workflows/android.yml).
+    private fun apkUrl(tag: String): String =
+        "https://github.com/$repo/releases/download/$tag/COACH-$tag.apk"
 
     private fun fetchApk(url: String): File? = try {
         val dir = File(activity.cacheDir, "updates"); dir.mkdirs()
@@ -118,14 +117,6 @@ class Updater(private val activity: Activity) {
         } finally { conn.disconnect() }
         if (out.length() > 0) out else null
     } catch (e: Exception) { null }
-
-    private fun httpGet(url: String): String {
-        val conn = openFollowingRedirects(url)
-        try {
-            conn.setRequestProperty("Accept", "application/vnd.github+json")
-            return conn.inputStream.bufferedReader().use { it.readText() }
-        } finally { conn.disconnect() }
-    }
 
     // HttpURLConnection не следует редиректам между протоколами/хостами автоматически —
     // GitHub отдаёт APK через редирект на подписанный URL, следуем вручную (до 5 переходов).
