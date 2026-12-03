@@ -122,9 +122,10 @@ export class CoachBrain {
     // заклинание берём из живой агрегированной статистики — это данные по многим игрокам.
     const res = E.solveBuild({ myHero: hero, enemies: [], allies: [], gameState: {}, liveBuilds: builds, items: this.items, traits: this.traits, rules: this.rules, idx: this.idx });
     const items = res.items.map((e) => e.item).filter(Boolean).slice(0, 4);
+    const rec = E.recommendEmblemSpell(hero, E.effectiveKit(hero, this.idx), {});
     return {
       hero, lane, source: 'computed',
-      emblem: top?.emblem || null, spell: top?.spell || null, win: top?.win || null,
+      emblem: top?.emblem || rec.emblem, spell: top?.spell || rec.spell, win: top?.win || null,
       talents, items,
     };
   }

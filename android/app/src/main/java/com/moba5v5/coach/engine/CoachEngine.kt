@@ -172,6 +172,25 @@ class CoachEngine(private val repo: DataRepository) {
             .maxByOrNull { itemValue(it, kit, mapOf(need to Need(3, "")), liveBonus) }
     }
 
+    // Эмблема/заклинание ВЫЧИСЛЯЮТСЯ по роли/киту героя (не из чужой топ-сборки).
+    private fun recommendEmblemSpell(hero: Hero, kit: Kit, needs: Map<String, Need>): Pair<String, String> {
+        val role = hero.roles.firstOrNull() ?: "fighter"
+        val emblem = when (role) {
+            "tank" -> "Эмблема танка"; "support" -> "Эмблема поддержки"; "assassin" -> "Эмблема убийцы"
+            "mage" -> "Эмблема мага"; "marksman" -> "Эмблема стрелка"; else -> "Эмблема бойца"
+        }
+        val spell = when {
+            hero.lanes.contains("jungle") -> "Каратель (Retribution)"
+            (needs["tenacity"]?.intensity ?: 0) >= 2 -> "Очищение (Purify)"
+            (needs["burstSurvive"]?.intensity ?: 0) >= 2 -> "Эгида (Aegis)"
+            role == "tank" || role == "support" -> if (kit.traits.contains("heal")) "Оживление (Revitalize)" else "Эгида (Aegis)"
+            role == "mage" -> "Огненный выстрел (Flameshot)"
+            role == "assassin" || role == "fighter" -> "Казнь (Execute)"
+            else -> "Скачок (Flicker)"
+        }
+        return emblem to spell
+    }
+
     // Сборка ВЫЧИСЛЯЕТСЯ из параметров героя + угроз. Купленное исключается.
     // Топ-сборка — только справка (reference), не копия. Порт core/engine.js solveBuild.
     fun solveBuild(myHero: Hero, enemies: List<Hero>, gs: GameState, liveBuilds: List<LiveBuild>, bought: List<String> = emptyList()): BuildResult {
@@ -200,7 +219,7 @@ class CoachEngine(private val repo: DataRepository) {
         boughtItems.forEach { reasons[it.id] = "куплено" }
         for (id in coreFromScaling(kit)) {
             if (build.size >= 6) break
-            if (!build.contains(id)) { build.add(id); reasons[id] = if (isBoots(repo.items[id])) "ботинки под роль/угрозы" else "ядро по скейлу героя" }
+            if (!build.contains(id)) { build.add(id); reasons[id] = if (isBoots(repo.items[id])) "ботинки под роль/угрозы" else "ядро из скейла героя: ${kit.scaling.joinToString(" / ")}" }
         }
 
         // 2) Адаптация под угрозы (купленное уже покрывает часть).
@@ -243,7 +262,8 @@ class CoachEngine(private val repo: DataRepository) {
         val recommended = all.filter { !boughtSet.contains(it) }.sortedBy { rank(it) }
         val entries = recommended.map { BuildEntry(repo.items[it], reasons[it] ?: "") }
         val boughtEntries = boughtItems.map { BuildEntry(it, "куплено") }
-        return BuildResult(entries, boughtEntries, reference?.spell, reference?.emblem, needs, "computed", reference)
+        val rec = recommendEmblemSpell(myHero, kit, needs)
+        return BuildResult(entries, boughtEntries, reference?.spell ?: rec.second, reference?.emblem ?: rec.first, needs, "computed", reference)
     }
 
     // ---- Подготовка ДО матча: эмблема, таланты, заклинание, ядро (порт core/index.js prep) ----
@@ -254,9 +274,10 @@ class CoachEngine(private val repo: DataRepository) {
         val top = builds.maxByOrNull { it.pick }
         val emblems = repo.emblems()
         val talents = (top?.talents ?: emptyList()).map { emblems[it]?.name ?: "талант $it" }
-        // Ядро ВЫЧИСЛЯЕТСЯ из параметров героя; эмблема/таланты/заклинание — из живой статистики.
+        // Ядро ВЫЧИСЛЯЕТСЯ из параметров героя; эмблема/заклинание — живой агрегат или по роли.
         val items = solveBuild(hero, emptyList(), GameState(), builds).items.mapNotNull { it.item }.take(4)
-        return PrepResult(hero, lane, "computed", top?.emblem, top?.spell, top?.win ?: 0.0, talents, items)
+        val rec = recommendEmblemSpell(hero, repo.effectiveKit(hero), emptyMap())
+        return PrepResult(hero, lane, "computed", top?.emblem ?: rec.first, top?.spell ?: rec.second, top?.win ?: 0.0, talents, items)
     }
 
     // ---- ФАН-сборки: офф-роли, ВЫЧИСЛЯЕМЫЕ из кита героя + ситуативно под врагов ----

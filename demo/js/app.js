@@ -112,14 +112,15 @@ async function renderBuild() {
     ? '<span class="bought-label">Куплено:</span>' + res.bought.map((e) => `<button class="bought-chip" data-unbuy="${e.item.id}" title="Вернуть в рекомендации">${itemImg(e.item)}<span>${esc(e.item.ru || e.item.name)}</span> ✕</button>`).join('')
     : '';
   $('#buildList').innerHTML = res.items.map((e, i) => itemCard(e, i)).join('') || '<div class="empty">Все 6 предметов куплены — сборка завершена!</div>';
-  $('#spellEmblem').innerHTML = `${res.spell ? `<span class="se">Заклинание: <b>${esc(res.spell)}</b></span>` : ''}${res.emblem ? `<span class="se">Эмблема: <b>${esc(res.emblem)}</b></span>` : ''}`;
-  // Справка: популярная сборка топов (для сравнения, не рекомендация).
+  const esSrc = res.emblemSpellSource === 'live' ? 'живой агрегат патча' : 'по роли героя';
+  $('#spellEmblem').innerHTML = `<span class="se">⚔️ Заклинание: <b>${esc(res.spell || '—')}</b></span><span class="se">🛡️ Эмблема: <b>${esc(res.emblem || '—')}</b> <span class="hint">(${esSrc})</span></span>`;
+  // Справка: чужая топ-сборка — скрыта по умолчанию, только по кнопке (не рекомендация).
   const ref = res.reference;
   if (ref && ref.items && ref.items.length) {
-    $('#referenceCard').style.display = '';
     $('#refWin').textContent = ref.win ? `WR ${(ref.win * 100).toFixed(0)}%${ref.pick ? ` · пикрейт ${(ref.pick * 100).toFixed(1)}%` : ''}` : '';
     $('#referenceList').innerHTML = ref.items.map((e, i) => itemCard(e, i, false)).join('');
-  } else { $('#referenceCard').style.display = 'none'; }
+    $('#refToggle').style.display = '';
+  } else { $('#refToggle').style.display = 'none'; $('#referenceCard').style.display = 'none'; }
   // Клик «куплено» → предмет пропадает из рекомендаций и пересчёт.
   $('#buildList').querySelectorAll('[data-buy]').forEach((b) => b.onclick = () => { brain.addBought(b.dataset.buy); renderBuild(); });
   $('#boughtRow').querySelectorAll('[data-unbuy]').forEach((b) => b.onclick = () => { brain.removeBought(b.dataset.unbuy); renderBuild(); });
@@ -299,6 +300,7 @@ async function main() {
   $('#ownedOnly').onchange = () => { if (state.enemies.some(Boolean)) renderDraft(); };
   $('#calcBuild').onclick = renderBuild;
   $('#clearBought').onclick = () => { brain.clearBought(); if (state.myHero) renderBuild(); };
+  $('#refToggle').onclick = () => { const c = $('#referenceCard'); c.style.display = c.style.display === 'none' ? '' : 'none'; };
   $('#myHero').addEventListener('change', (e) => { state.myHero = findHero(e.target.value.trim()); if (state.myHero) e.target.value = state.myHero.ru || state.myHero.name; });
   $('#minute').oninput = (e) => { state.gameState.minute = +e.target.value; $('#minuteVal').textContent = e.target.value; };
   $('#gold').oninput = (e) => { state.gameState.goldDiff = +e.target.value; $('#goldVal').textContent = +e.target.value === 0 ? 'равно' : (+e.target.value > 0 ? '+' : '') + e.target.value; };

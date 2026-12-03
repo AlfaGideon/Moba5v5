@@ -11,8 +11,8 @@ android {
         applicationId = "com.moba5v5.coach"
         minSdk = 26
         targetSdk = 34
-        versionCode = 2
-        versionName = "0.2.0"
+        versionCode = 3
+        versionName = "0.3.0"
     }
 
     buildTypes {
@@ -34,6 +34,7 @@ dependencies {
     // Лёгкий набор: без AppCompat/Material — UI-kit на встроенной теме + свои drawable.
     implementation("androidx.core:core-ktx:1.13.1")
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.8.1")
-    // On-device OCR (bundled, работает офлайн) для анализа экрана.
-    implementation("com.google.mlkit:text-recognition:16.0.0")
+    // On-device OCR (bundled, офлайн): латиница — таймер/цифры и англ. UI.
+    // Русский UI распознаётся не текстом, а иконками (IconMatcher) — языконезависимо.
+    implementation("com.google.mlkit:text-recognition:16.0.1")
 }

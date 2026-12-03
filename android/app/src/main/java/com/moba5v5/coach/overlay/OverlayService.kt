@@ -8,18 +8,23 @@ import android.app.Service
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ServiceInfo
+import android.content.res.Configuration
 import android.graphics.PixelFormat
 import android.media.projection.MediaProjectionManager
 import android.os.Build
 import android.os.IBinder
+import android.text.Editable
+import android.text.TextWatcher
 import android.view.Gravity
 import android.view.LayoutInflater
 import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.widget.Button
+import android.widget.EditText
 import android.widget.ImageView
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import com.moba5v5.coach.CoachApp
 import com.moba5v5.coach.R
@@ -46,6 +51,7 @@ class OverlayService : Service() {
     private var bubble: View? = null
     private var panel: View? = null
     private lateinit var bubbleParams: WindowManager.LayoutParams
+    private var panelParams: WindowManager.LayoutParams? = null
     private var panelVisible = false
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.Main)
     private lateinit var engine: CoachEngine
@@ -65,6 +71,9 @@ class OverlayService : Service() {
     private var lastAutoScreen = ""
     private var detectedScreen = "unknown"
     private var detectedEnemies: List<Hero> = emptyList()
+    private var frames = 0
+    private var lastRaw = ""
+    private var lastHeroDist = 99
 
     override fun onBind(intent: Intent?): IBinder? = null
 
@@ -99,6 +108,7 @@ class OverlayService : Service() {
                 val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 val projection = mpm.getMediaProjection(resultCode, resultData)
                 capture = ScreenCaptureManager(this, projection) { bmp ->
+                    frames++
                     analyzer.analyze(bmp) { a -> onScreen(a) }
                 }.also { it.start() }
             } catch (_: Exception) {}
@@ -112,11 +122,13 @@ class OverlayService : Service() {
     // чтобы не сбивать ручной выбор вкладки внутри одного экрана.
     private fun onScreen(a: ScreenAnalyzer.ScreenState) {
         minute = a.minute; phase = a.phase; detectedScreen = a.screen
+        lastRaw = a.raw; lastHeroDist = a.heroDistance
         val app = application as CoachApp
         if (a.heroId != null) {
             myHeroId = a.heroId
             app.repo.byId(a.heroId)?.let { myHeroName = it.ru.ifEmpty { it.name } }
         }
+        panel?.findViewById<Button>(R.id.heroPickBtn)?.text = "🎯 Герой: ${resolveHero()?.let { it.ru.ifEmpty { it.name } } ?: "не выбран"} ▾"
         // Купленные предметы с экрана → исключаем из рекомендаций.
         if (a.boughtItems.isNotEmpty() && (a.screen == "ingame" || a.screen == "shop")) {
             app.bought = app.bought + a.boughtItems
@@ -184,22 +196,95 @@ class OverlayService : Service() {
     private fun togglePanel() {
         if (panelVisible) { panel?.let { wm.removeView(it) }; panel = null; panelVisible = false; return }
         val p = LayoutInflater.from(this).inflate(R.layout.overlay_panel, null)
+        // По умолчанию НЕ фокусируемое — игра не теряет фокус. Фокус включаем только на ввод героя.
         val pp = WindowManager.LayoutParams(
             WindowManager.LayoutParams.WRAP_CONTENT, WindowManager.LayoutParams.WRAP_CONTENT,
             overlayType(), WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE, PixelFormat.TRANSLUCENT
-        ).apply { gravity = Gravity.TOP or Gravity.START; x = 16; y = 160 }
-        p.findViewById<Button>(R.id.panelClose).setOnClickListener { togglePanel() }
-        p.findViewById<Button>(R.id.autoBtn).setOnClickListener {
-            autoDetect = !autoDetect; lastAutoScreen = ""; renderTips()
+        ).apply {
+            gravity = Gravity.TOP or Gravity.START; x = dp(8); y = dp(40)
+            softInputMode = WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE
         }
+        panelParams = pp
+        // Адаптивная высота: панель помещается и в портрете, и в ландшафте (низ не обрезан).
+        val screenH = resources.displayMetrics.heightPixels
+        val scroll = p.findViewById<ScrollView>(R.id.tipScroll)
+        scroll.layoutParams.height = (screenH - dp(250)).coerceAtLeast(dp(120))
+
+        p.findViewById<Button>(R.id.panelClose).setOnClickListener { togglePanel() }
+        p.findViewById<Button>(R.id.autoBtn).setOnClickListener { autoDetect = !autoDetect; lastAutoScreen = ""; renderTips() }
         p.findViewById<Button>(R.id.tabDraft).setOnClickListener { tab = "draft"; renderTips() }
         p.findViewById<Button>(R.id.tabBuild).setOnClickListener { tab = "build"; renderTips() }
         p.findViewById<Button>(R.id.tabPrep).setOnClickListener { tab = "prep"; renderTips() }
         p.findViewById<Button>(R.id.tabFun).setOnClickListener { tab = "fun"; renderTips() }
         p.findViewById<Button>(R.id.tabMap).setOnClickListener { tab = "map"; renderTips() }
+
+        // Выбор героя прямо в виджете.
+        val pickBox = p.findViewById<LinearLayout>(R.id.heroPickBox)
+        val search = p.findViewById<EditText>(R.id.heroSearch)
+        p.findViewById<Button>(R.id.heroPickBtn).setOnClickListener {
+            val open = pickBox.visibility == View.GONE
+            pickBox.visibility = if (open) View.VISIBLE else View.GONE
+            setPanelFocusable(open)
+            if (open) { renderHeroPicker(""); search.requestFocus(); showKeyboard(search) } else hideKeyboard(search)
+        }
+        search.addTextChangedListener(object : TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) { renderHeroPicker(s?.toString() ?: "") }
+            override fun afterTextChanged(s: Editable?) {}
+        })
+
         wm.addView(p, pp)
         panel = p; panelVisible = true
         renderTips()
+    }
+
+    private fun setPanelFocusable(f: Boolean) {
+        val p = panel ?: return; val pp = panelParams ?: return
+        pp.flags = if (f) WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN else WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE
+        try { wm.updateViewLayout(p, pp) } catch (_: Exception) {}
+    }
+    private fun showKeyboard(v: View) {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imm.showSoftInput(v, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+    }
+    private fun hideKeyboard(v: View) {
+        val imm = getSystemService(Context.INPUT_METHOD_SERVICE) as android.view.inputmethod.InputMethodManager
+        imm.hideSoftInputFromWindow(v.windowToken, 0)
+    }
+
+    // Список героев под поиск; тап выбирает героя и виджет подстраивается.
+    private fun renderHeroPicker(query: String) {
+        val list = panel?.findViewById<LinearLayout>(R.id.heroPickList) ?: return
+        list.removeAllViews()
+        val repo = (application as CoachApp).repo
+        val q = com.moba5v5.coach.data.DataRepository.norm(query)
+        val heroes = repo.catalog.filter { q.isEmpty() || com.moba5v5.coach.data.DataRepository.norm(it.ru).contains(q) || com.moba5v5.coach.data.DataRepository.norm(it.name).contains(q) }.take(6)
+        for (h in heroes) {
+            val row = LinearLayout(this)
+            row.orientation = LinearLayout.HORIZONTAL; row.gravity = Gravity.CENTER_VERTICAL
+            row.setPadding(0, 4, 0, 4)
+            val iv = ImageView(this)
+            iv.layoutParams = LinearLayout.LayoutParams(dp(26), dp(26)).apply { marginEnd = dp(8) }
+            ImageLoader.get(this).load(h.head, iv)
+            val tv = TextView(this)
+            tv.text = h.ru.ifEmpty { h.name }; tv.setTextColor(getColor(R.color.coach_txt)); tv.textSize = 12f
+            row.addView(iv); row.addView(tv)
+            row.setOnClickListener {
+                myHeroId = h.id; myHeroName = h.ru.ifEmpty { h.name }
+                panel?.findViewById<LinearLayout>(R.id.heroPickBox)?.visibility = View.GONE
+                panel?.findViewById<Button>(R.id.heroPickBtn)?.text = "🎯 Герой: $myHeroName ▾"
+                panel?.findViewById<EditText>(R.id.heroSearch)?.let { hideKeyboard(it) }
+                setPanelFocusable(false)
+                renderTips()
+            }
+            list.addView(row)
+        }
+    }
+
+    // Смена ориентации: пересобираем панель, чтобы высота снова помещалась.
+    override fun onConfigurationChanged(newConfig: Configuration) {
+        super.onConfigurationChanged(newConfig)
+        if (panelVisible) { togglePanel(); togglePanel() }
     }
 
     private fun resolveHero(): Hero? {
@@ -214,8 +299,11 @@ class OverlayService : Service() {
         val app = application as CoachApp
         val repo = app.repo
         panel?.findViewById<Button>(R.id.autoBtn)?.text = if (autoDetect) "Авто: ВКЛ" else "Авто: выкл"
+        panel?.findViewById<Button>(R.id.heroPickBtn)?.text = "🎯 Герой: ${resolveHero()?.let { it.ru.ifEmpty { it.name } } ?: "не выбран"} ▾"
         val heroLabel = resolveHero()?.let { it.ru.ifEmpty { it.name } } ?: "не определён"
-        addTip(container, "Экран: $detectedScreen · герой: $heroLabel", "${if (repo.online) "LIVE" else "офлайн"} · ${repo.catalog.size} героев · фаза: $phase · ${minute} мин · иконки: ${if (matcher.ready) "готовы" else "загрузка"}", R.color.coach_mut)
+        addTip(container, "Экран: $detectedScreen · герой: $heroLabel", "${if (repo.online) "LIVE" else "офлайн"} · ${repo.catalog.size} героев · фаза: $phase · ${minute} мин", R.color.coach_mut)
+        // Отладка захвата: видно, что экран реально читается (кадры + OCR + уверенность героя).
+        addTip(container, "Захват: $frames кадров · шаблоны: ${if (matcher.ready) "готовы" else "загрузка"} · герой Δ=$lastHeroDist", if (lastRaw.isNotEmpty()) lastRaw.take(110) else "нет кадров — разреши захват экрана", R.color.coach_mut)
         when (tab) {
             "draft" -> {
                 val laneLabel = if (myLanes.contains("all")) "все роли (генералист)" else myLanes.joinToString("+")
@@ -245,10 +333,8 @@ class OverlayService : Service() {
                     }
                     addTip(container, "Докупить (нажми — отметить купленным)", "", R.color.coach_gold2)
                     res.items.forEachIndexed { i, e -> addItemTip(container, e.item, "${i + 1}. ${e.item?.ru ?: e.item?.name ?: "—"}", e.reason) { e.item?.let { app.toggleBought(it.id); renderTips() } } }
-                    if (res.spell != null) addTip(container, "Заклинание", res.spell, R.color.coach_mut)
-                    res.reference?.let { ref ->
-                        addTip(container, "Справка: топ-сборка (WR ${"%.0f".format(ref.win * 100)}%) — не рекомендация", "", R.color.coach_mut)
-                    }
+                    addTip(container, "⚔️ Заклинание", res.spell ?: "—", R.color.coach_gold2)
+                    addTip(container, "🛡️ Эмблема", res.emblem ?: "—", R.color.coach_gold2)
                 }
             }
             "prep" -> {

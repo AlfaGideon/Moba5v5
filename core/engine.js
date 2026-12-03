@@ -34,6 +34,24 @@ export function effectiveKit(hero, idx) {
   return { dmg: avg.dmg, traits: avg.traits, scaling: avg.scaling, known: false, ru: hero?.ru || hero?.name, name: hero?.name };
 }
 
+// Эмблема и боевое заклинание — ВЫЧИСЛЯЮТСЯ по роли/киту героя (его параметры),
+// а не берутся из чужой топ-сборки. Живой агрегат используется только если он есть.
+const EMBLEM_BY_ROLE = { tank: 'Эмблема танка', support: 'Эмблема поддержки', fighter: 'Эмблема бойца', assassin: 'Эмблема убийцы', mage: 'Эмблема мага', marksman: 'Эмблема стрелка' };
+export function recommendEmblemSpell(hero, kit, needs = {}) {
+  const role = (hero?.roles && hero.roles[0]) || 'fighter';
+  const lanes = hero?.lanes || [];
+  const emblem = EMBLEM_BY_ROLE[role] || 'Эмблема бойца';
+  let spell;
+  if (lanes.includes('jungle')) spell = 'Каратель (Retribution)';
+  else if ((needs.tenacity?.intensity || 0) >= 2) spell = 'Очищение (Purify)';
+  else if ((needs.burstSurvive?.intensity || 0) >= 2) spell = 'Эгида (Aegis)';
+  else if (role === 'tank' || role === 'support') spell = kit.traits.includes('heal') ? 'Оживление (Revitalize)' : 'Эгида (Aegis)';
+  else if (role === 'mage') spell = 'Огненный выстрел (Flameshot)';
+  else if (role === 'assassin' || role === 'fighter') spell = 'Казнь (Execute)';
+  else spell = 'Скачок (Flicker)';
+  return { emblem, spell, source: 'computed' };
+}
+
 // ---- Профиль угроз вражеской команды ------------------------------------
 export function threatProfile(enemies, idx) {
   const p = { tags: {}, dmg: { phys: 0, magic: 0, mixed: 0 }, healSources: [], heroes: [] };
@@ -245,7 +263,7 @@ export function solveBuild(ctx) {
   boughtItems.forEach((it) => mark(it.id, 'куплено'));
   for (const id of coreFromScaling(kit, itemList, rules)) {
     if (build.length >= 6) break;
-    if (!build.includes(String(id))) { build.push(String(id)); mark(id, isBoots(id) ? 'ботинки под роль/угрозы' : 'ядро по скейлу героя'); }
+    if (!build.includes(String(id))) { build.push(String(id)); mark(id, isBoots(id) ? 'ботинки под роль/угрозы' : `ядро из скейла героя: ${kit.scaling.join(' / ')}`); }
   }
 
   // 2) Адаптация под угрозы: закрываем потребности (купленное уже покрывает часть).
@@ -289,11 +307,14 @@ export function solveBuild(ctx) {
   const recommended = build.filter((id) => !boughtSet.has(String(id)));
   const ordered = orderBuild(recommended, items, kit, gameState);
 
+  // Эмблема/заклинание: живой агрегат если есть, иначе ВЫЧИСЛЯЕМ по роли героя.
+  const rec = recommendEmblemSpell(myHero, kit, needs);
   return {
     items: ordered.map((id) => ({ item: has(id), reason: reasons.get(String(id)) || '' })),
     bought: boughtItems.map((it) => ({ item: it, reason: 'куплено' })),
-    spell: reference?.spell || null,
-    emblem: reference?.emblem || null,
+    spell: reference?.spell || rec.spell,
+    emblem: reference?.emblem || rec.emblem,
+    emblemSpellSource: reference?.spell ? 'live' : 'computed',
     needs, profile, kit, reference,
     source: 'computed',
   };
