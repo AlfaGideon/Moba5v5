@@ -103,6 +103,14 @@
             android:background="@drawable/bg_card"
             android:text="@string/stop"
             android:textColor="@color/coach_txt" />
+        <Button
+            android:id="@+id/updateBtn"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="8dp"
+            android:background="@drawable/bg_chip"
+            android:text="@string/check_update"
+            android:textColor="@color/coach_blue" />
         <TextView
             android:id="@+id/statusText"
             android:layout_width="match_parent"

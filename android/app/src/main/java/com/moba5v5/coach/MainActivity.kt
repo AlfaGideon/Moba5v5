@@ -21,6 +21,7 @@ import android.widget.TextView
 import android.widget.Toast
 import com.moba5v5.coach.data.DataRepository
 import com.moba5v5.coach.overlay.OverlayService
+import com.moba5v5.coach.update.Updater
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -38,17 +39,20 @@ class MainActivity : Activity() {
     private var generalist = false
     private val laneButtons = ArrayList<Button>()
     private val reqCapture = 1001
+    private lateinit var updater: Updater
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         setContentView(R.layout.activity_main)
         buildLanes()
 
+        updater = Updater(this)
         findViewById<Button>(R.id.startBtn).setOnClickListener { startCoach() }
         findViewById<Button>(R.id.stopBtn).setOnClickListener {
             stopService(Intent(this, OverlayService::class.java))
             findViewById<TextView>(R.id.statusText).text = "COACH остановлен"
         }
+        findViewById<Button>(R.id.updateBtn).setOnClickListener { updater.check(manual = true) }
         findViewById<Button>(R.id.sendCodeBtn).setOnClickListener { sendCode() }
         findViewById<Button>(R.id.loginBtn).setOnClickListener { login() }
         findViewById<Button>(R.id.dashBtn).setOnClickListener { loadDashboard() }
@@ -69,6 +73,8 @@ class MainActivity : Activity() {
         }
         renderOwned("")
         scope.launch { app.repo.refreshLive(); renderOwned(findViewById<EditText>(R.id.ownedSearch).text.toString()) }
+        // Тихая проверка OTA при запуске: предложит обновление только если есть новее.
+        updater.check(manual = false)
     }
 
     // ---- Мульти-роли + генералист ----
@@ -364,5 +370,6 @@ class MainActivity : Activity() {
     override fun onDestroy() {
         super.onDestroy()
         scope.cancel()
+        if (::updater.isInitialized) updater.close()
     }
 }

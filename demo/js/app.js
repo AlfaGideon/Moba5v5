@@ -113,7 +113,8 @@ async function renderBuild() {
     : '';
   $('#buildList').innerHTML = res.items.map((e, i) => itemCard(e, i)).join('') || '<div class="empty">Все 6 предметов куплены — сборка завершена!</div>';
   const esSrc = res.emblemSpellSource === 'live' ? 'живой агрегат патча' : 'по роли героя';
-  $('#spellEmblem').innerHTML = `<span class="se">⚔️ Заклинание: <b>${esc(res.spell || '—')}</b></span><span class="se">🛡️ Эмблема: <b>${esc(res.emblem || '—')}</b> <span class="hint">(${esSrc})</span></span>`;
+  const tiny = (url) => url ? `<img class="timg" src="${url}" alt="" loading="lazy" onerror="this.style.display='none'"/>` : '';
+  $('#spellEmblem').innerHTML = `<span class="se">${tiny(res.spellIcon)}⚔️ Заклинание: <b>${esc(res.spell || '—')}</b></span><span class="se">${tiny(res.emblemIcon)}🛡️ Эмблема: <b>${esc(res.emblem || '—')}</b> <span class="hint">(${esSrc})</span></span>`;
   // Справка: чужая топ-сборка — скрыта по умолчанию, только по кнопке (не рекомендация).
   const ref = res.reference;
   if (ref && ref.items && ref.items.length) {
@@ -132,12 +133,13 @@ const needRu = (k) => ({ antiHeal: 'Антихил', armor: 'Броня', magicD
 async function prepCard(heroId) {
   const p = await brain.prep(heroId); if (!p) return '';
   const items = p.items.map((it, i) => prepItem(it, i)).join('');
-  const talents = p.talents.length ? p.talents.map((t) => `<span class="reason live">${esc(t)}</span>`).join('') : '<span class="note">таланты из живой сборки</span>';
+  const tiny = (url) => url ? `<img class="timg" src="${url}" alt="" loading="lazy" onerror="this.style.display='none'"/>` : '';
+  const talents = p.talents.length ? p.talents.map((t) => `<span class="talent-chip" title="${esc(t.desc || t.name)}">${tiny(t.icon)}<span class="talent-tier">${t.tier || '•'}</span><span>${esc(t.name)}</span></span>`).join('') : '<span class="note">таланты появятся в live-режиме</span>';
   return `<div class="prep-card">${portrait(p.hero)}<div class="pc-body">
     <div class="si-top"><span class="si-name">${esc(p.hero.ru || p.hero.name)} <span class="hint">${p.lane}</span></span><span class="si-score">${p.win ? 'WR ' + pct(p.win) : p.source}</span></div>
-    <div class="pc-row"><b>Эмблема:</b> ${esc(p.emblem || '—')} · <b>Заклинание:</b> ${esc(p.spell || '—')}</div>
-    <div class="reasons">${talents}</div>
-    <div class="prep-items">${items || '<span class="note">ядро из live-сборки появится в live-режиме</span>'}</div>
+    <div class="pc-row"><span class="es-chip">${tiny(p.emblemIcon)}<b>Эмблема:</b> ${esc(p.emblem || '—')}</span> <span class="es-chip">${tiny(p.spellIcon)}<b>Заклинание:</b> ${esc(p.spell || '—')}</span></div>
+    <div class="talents-row">${talents}</div>
+    <div class="prep-items">${items || '<span class="note">ядро из параметров героя</span>'}</div>
   </div></div>`;
 }
 async function renderPrep(heroId) {
@@ -289,6 +291,19 @@ function switchTab(name) {
 }
 function populateDatalist() { $('#heroList').innerHTML = brain.catalog.map((h) => `<option value="${esc(h.ru || h.name)}">`).join(''); }
 
+// ---------- сетка героев картинками (без опечаток в названиях) ----------
+let heroGridPick = null;
+function renderHeroGrid(filter = '') {
+  const q = norm(filter);
+  const heroes = brain.catalog.filter((h) => !q || norm(h.ru).includes(q) || norm(h.name).includes(q));
+  $('#heroGrid').innerHTML = heroes.map((h) => `<div class="hero-cell" data-id="${h.id}">${portrait(h)}<span>${esc(h.ru || h.name)}</span></div>`).join('');
+  $('#heroGrid').querySelectorAll('.hero-cell').forEach((c) => c.onclick = () => {
+    const h = brain.byId(c.dataset.id); closeHeroGrid(); if (h && heroGridPick) heroGridPick(h);
+  });
+}
+function openHeroGrid(onPick) { heroGridPick = onPick; $('#heroGridFilter').value = ''; renderHeroGrid(''); $('#heroGridModal').classList.add('open'); }
+function closeHeroGrid() { $('#heroGridModal').classList.remove('open'); heroGridPick = null; }
+
 async function main() {
   await brain.init();
   populateDatalist(); renderStatus(); initLanes(); buildSlots(); initBubble(); renderOwnedGrid('');
@@ -298,6 +313,14 @@ async function main() {
   $('#rankSel').onchange = async (e) => { brain.setRank(e.target.value); await brain.refresh(); renderStatus(); };
   $('#calcDraft').onclick = renderDraft;
   $('#ownedOnly').onchange = () => { if (state.enemies.some(Boolean)) renderDraft(); };
+  // сетка героев картинками
+  $('#heroGridClose').onclick = closeHeroGrid;
+  $('#heroGridModal').onclick = (e) => { if (e.target.id === 'heroGridModal') closeHeroGrid(); };
+  $('#heroGridFilter').oninput = (e) => renderHeroGrid(e.target.value);
+  $('#myHeroGridBtn').onclick = () => openHeroGrid((h) => { state.myHero = h; $('#myHero').value = h.ru || h.name; renderBuild(); });
+  $('#prepHeroGridBtn').onclick = () => openHeroGrid((h) => { $('#prepHero').value = h.ru || h.name; renderPrep(h.id); });
+  $('#funHeroGridBtn').onclick = () => openHeroGrid((h) => { $('#funHero').value = h.ru || h.name; renderFun(h.id); });
+
   $('#calcBuild').onclick = renderBuild;
   $('#clearBought').onclick = () => { brain.clearBought(); if (state.myHero) renderBuild(); };
   $('#refToggle').onclick = () => { const c = $('#referenceCard'); c.style.display = c.style.display === 'none' ? '' : 'none'; };

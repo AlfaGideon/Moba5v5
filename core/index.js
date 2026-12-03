@@ -117,7 +117,11 @@ export class CoachBrain {
     let builds = []; try { builds = await this.client.builds(heroId, lane); } catch {}
     const top = [...builds].sort((a, b) => (b.pick || 0) - (a.pick || 0))[0] || null;
     if (!this._emblems) { try { this._emblems = await this.client.emblems(); } catch { this._emblems = {}; } }
-    const talents = (top?.talents || []).map((id) => this._emblems[id]?.name || `талант ${id}`);
+    // Таланты — объекты с иконкой и слотом (tier 1/2/3), чтобы узнавать визуально, а не по номеру.
+    const talents = (top?.talents || []).map((id) => {
+      const t = this._emblems[id] || {};
+      return { id, name: t.name || `талант ${id}`, icon: t.icon || '', tier: t.tier || 0, desc: t.desc || '' };
+    }).sort((a, b) => (a.tier || 9) - (b.tier || 9));
     // Ядро ВЫЧИСЛЯЕТСЯ из параметров героя (не копия топ-сборки). Эмблема/таланты/
     // заклинание берём из живой агрегированной статистики — это данные по многим игрокам.
     const res = E.solveBuild({ myHero: hero, enemies: [], allies: [], gameState: {}, liveBuilds: builds, items: this.items, traits: this.traits, rules: this.rules, idx: this.idx });
@@ -125,7 +129,8 @@ export class CoachBrain {
     const rec = E.recommendEmblemSpell(hero, E.effectiveKit(hero, this.idx), {});
     return {
       hero, lane, source: 'computed',
-      emblem: top?.emblem || rec.emblem, spell: top?.spell || rec.spell, win: top?.win || null,
+      emblem: top?.emblem || rec.emblem, emblemIcon: top?.emblemIcon || null,
+      spell: top?.spell || rec.spell, spellIcon: top?.spellIcon || null, win: top?.win || null,
       talents, items,
     };
   }

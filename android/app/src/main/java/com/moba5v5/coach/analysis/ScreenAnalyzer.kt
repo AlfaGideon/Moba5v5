@@ -1,17 +1,23 @@
 package com.moba5v5.coach.analysis
 
 import android.graphics.Bitmap
+import android.os.Handler
+import android.os.Looper
+import com.google.android.gms.tasks.Tasks
 import com.google.mlkit.vision.common.InputImage
 import com.google.mlkit.vision.text.TextRecognition
 import com.google.mlkit.vision.text.latin.TextRecognizerOptions
+import java.util.concurrent.Executors
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.atomic.AtomicBoolean
 
-// Анализ экрана v3. Классификация экрана — по ИКОНКАМ (языконезависимо, работает и на
-// русском UI MLBB) + таймеру (латинские цифры). ML Kit OCR (латиница) даёт таймер и англ.
-// ключевые слова как дополнительный сигнал. IconMatcher узнаёт героя и купленные предметы.
+// Анализ экрана v4. Классификация — по ИКОНКАМ (языконезависимо) + таймеру (латинские цифры).
+// ML Kit OCR (латиница) даёт таймер и англ. ключевые слова. Tesseract (rus+eng) закрывает
+// кириллицу: включается как fallback, когда иконки+латиница не определили экран (экономит время).
+// IconMatcher узнаёт героя и купленные предметы по визуальным иконкам (одинаковы на любом языке).
 //
-// Почему не текст: ML Kit не распознаёт кириллицу, а русский UI MLBB — кириллица. Поэтому
-// опираемся на визуальные иконки героев/предметов (они одинаковы на любом языке) + таймер.
-// Надёжнее всего на крупных портретах (подготовка/драфт); в матче иконки мелкие — порог строгий.
+// Весь OCR идёт на одном фоновом потоке; кадры, пришедшие пока идёт анализ, отбрасываются (busy),
+// чтобы не копить очередь. Результат возвращается на main-поток (трогает View в оверлее).
 class ScreenAnalyzer(private val matcher: IconMatcher? = null) {
     data class ScreenState(
         val screen: String,          // draft | prep | ingame | shop | unknown
@@ -23,23 +29,57 @@ class ScreenAnalyzer(private val matcher: IconMatcher? = null) {
         val raw: String,
     )
 
+    // Tesseract инициализируется в фоне и присваивается оверлеем, когда готов.
+    @Volatile var tess: TesseractOcr? = null
+
     private val recognizer = TextRecognition.getClient(TextRecognizerOptions.DEFAULT_OPTIONS)
+    private val worker = Executors.newSingleThreadExecutor()
+    private val main = Handler(Looper.getMainLooper())
+    private val busy = AtomicBoolean(false)
+
+    private class Evidence(
+        val prepHero: IconMatcher.Match?,
+        val draftLeft: Int,
+        val draftRight: Int,
+        val bestHero: IconMatcher.Match?,
+        val barItems: List<String>,
+        val shopItems: Int,
+    )
 
     fun analyze(bitmap: Bitmap, onResult: (ScreenState) -> Unit) {
-        val image = InputImage.fromBitmap(bitmap, 0)
-        recognizer.process(image)
-            .addOnSuccessListener { onResult(parse(bitmap, it.text)) }
-            .addOnFailureListener { onResult(parse(bitmap, "")) }
+        if (!busy.compareAndSet(false, true)) return  // предыдущий кадр ещё анализируется — пропускаем
+        worker.execute {
+            var state = ScreenState("unknown", null, 99, emptyList(), 0, "unknown", "")
+            try {
+                val latin = try {
+                    Tasks.await(recognizer.process(InputImage.fromBitmap(bitmap, 0)), 3, TimeUnit.SECONDS).text
+                } catch (e: Exception) { "" }
+                val ev = gather(bitmap)
+                state = classify(ev, latin, false)
+                val t = tess
+                if (state.screen == "unknown" && t != null && t.ready) {
+                    // Даунскейл для скорости Tesseract на полном скриншоте.
+                    val small = if (bitmap.width > 720)
+                        Bitmap.createScaledBitmap(bitmap, 720, (720f * bitmap.height / bitmap.width).toInt().coerceAtLeast(1), true)
+                    else bitmap
+                    val cyr = try { t.recognize(small) } catch (e: Exception) { "" }
+                    if (small !== bitmap) small.recycle()
+                    if (cyr.isNotBlank()) state = classify(ev, latin + "\n" + cyr, true)
+                }
+            } catch (e: Exception) {
+                state = ScreenState("unknown", null, 99, emptyList(), 0, "unknown", "analyze error: ${e.message}")
+            } finally {
+                busy.set(false)
+            }
+            val out = state
+            main.post { onResult(out) }
+        }
     }
 
-    private fun parse(bitmap: Bitmap, text: String): ScreenState {
-        val lower = text.lowercase()
-        val timer = Regex("(\\d{1,2}):(\\d{2})").find(text)
-        val minute = timer?.groupValues?.get(1)?.toIntOrNull() ?: 0
+    // Сбор визуальных свидетельств по иконкам (без текста).
+    private fun gather(bitmap: Bitmap): Evidence {
         val w = bitmap.width; val h = bitmap.height
         val m = matcher
-
-        // Сбор визуальных свидетельств по иконкам.
         var prepHero: IconMatcher.Match? = null
         var draftLeft = 0; var draftRight = 0
         var bestHero: IconMatcher.Match? = null
@@ -62,29 +102,40 @@ class ScreenAnalyzer(private val matcher: IconMatcher? = null) {
                 if (hit != null) shopItems++
             }
         }
+        return Evidence(prepHero, draftLeft, draftRight, bestHero, barItems, shopItems)
+    }
 
-        // Классификация: таймер и иконки — основные сигналы; англ. слова — запасные.
+    // Классификация: таймер и иконки — основные сигналы; англ./рус. слова — запасные.
+    private fun classify(ev: Evidence, text: String, usedTess: Boolean): ScreenState {
+        val lower = text.lowercase()
+        val timer = Regex("(\\d{1,2}):(\\d{2})").find(text)
+        val minute = timer?.groupValues?.get(1)?.toIntOrNull() ?: 0
+
         val screen = when {
             timer != null -> "ingame"
-            draftLeft > 0 && draftRight > 0 -> "draft"
-            prepHero != null -> "prep"
-            shopItems >= 4 -> "shop"
+            ev.draftLeft > 0 && ev.draftRight > 0 -> "draft"
+            ev.prepHero != null -> "prep"
+            ev.shopItems >= 4 -> "shop"
             lower.contains("emblem") || lower.contains("talent") || lower.contains("loadout") -> "prep"
+            lower.contains("эмблем") || lower.contains("талант") || lower.contains("заклинани") || lower.contains("подготовк") -> "prep"
             lower.contains("ban") || lower.contains("pick") || lower.contains("draft") -> "draft"
+            lower.contains("запрет") || lower.contains("выбор героя") -> "draft"
             lower.contains("shop") || lower.contains("purchase") -> "shop"
-            lower.contains("убийств") || lower.contains("смерт") -> "ingame"
+            lower.contains("магазин") || lower.contains("купить") || lower.contains("предмет") -> "shop"
+            lower.contains("убийств") || lower.contains("смерт") || lower.contains("помощь") -> "ingame"
             else -> "unknown"
         }
         val phase = when { minute <= 0 -> "unknown"; minute < 5 -> "early"; minute < 12 -> "mid"; else -> "late" }
 
-        // Выбранный герой: на подготовке — крупный портрет; в драфте — лучший слева.
-        val hero = if (screen == "prep") prepHero else bestHero
+        val hero = if (screen == "prep") ev.prepHero else ev.bestHero
         val bought = when (screen) {
-            "ingame" -> barItems
-            "shop" -> barItems
+            "ingame" -> ev.barItems
+            "shop" -> ev.barItems
             else -> emptyList()
         }
-        val dbg = "иконки: prep=${prepHero != null} draftL=$draftLeft draftR=$draftRight shop=$shopItems bar=${barItems.size}" + (if (text.isNotEmpty()) " · OCR: ${text.take(60)}" else "")
+        val dbg = "иконки: prep=${ev.prepHero != null} draftL=${ev.draftLeft} draftR=${ev.draftRight} shop=${ev.shopItems} bar=${ev.barItems.size}" +
+            (if (usedTess) " · Tesseract✓" else "") +
+            (if (text.isNotEmpty()) " · OCR: ${text.take(60)}" else "")
         return ScreenState(screen, hero?.id, hero?.distance ?: 99, bought, minute, phase, dbg)
     }
 

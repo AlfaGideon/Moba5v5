@@ -27,4 +27,11 @@
     <string name="tab_map">Карта</string>
     <string name="overlay_perm">Разрешите отображение поверх других приложений</string>
     <string name="capture_perm">Разрешите захват экрана для анализа</string>
+    <string name="check_update">Проверить обновления</string>
+    <string name="update_available">Доступна версия %1$s. Скачать и установить?</string>
+    <string name="update_none">У вас последняя версия (%1$s)</string>
+    <string name="update_checking">Проверяю обновления…</string>
+    <string name="update_downloading">Скачиваю обновление…</string>
+    <string name="update_fail">Не удалось проверить обновления</string>
+    <string name="update_install_perm">Разрешите установку из этого источника</string>
 </resources>

@@ -7,6 +7,9 @@ on:
       - '.github/workflows/android.yml'
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -40,13 +43,75 @@ jobs:
           yes | "$SDKM" --sdk_root="$ANDROID_HOME" --licenses >/dev/null 2>&1 || true
           "$SDKM" --sdk_root="$ANDROID_HOME" "platform-tools" "platforms;android-34" "build-tools;34.0.0"
 
-      - name: Build debug APK
+      - name: Decode fixed release keystore (single secret)
+        id: keystore
+        env:
+          KS_B64: ${{ secrets.COACH_KEYSTORE_BASE64 }}
+        run: |
+          KS="$RUNNER_TEMP/coach-release.jks"
+          USE=0
+          if [ -n "$KS_B64" ]; then
+            if printf '%s' "$KS_B64" | base64 -d > "$KS" 2>/tmp/b64err; then
+              if keytool -list -keystore "$KS" -storepass coach -alias coach >/dev/null 2>&1; then
+                USE=1
+              else
+                echo "::warning::Keystore decoded but NOT readable with alias/password 'coach'. Regenerate it with the exact README command (alias coach, storepass coach, keypass coach). Building with debug key for now."
+              fi
+            else
+              echo "::warning::COACH_KEYSTORE_BASE64 is not valid base64. Paste the single-line output of: base64 -w0 coach-release.jks. Building with debug key for now."
+            fi
+          else
+            echo "::warning::COACH_KEYSTORE_BASE64 not set — building with an ephemeral debug key. OTA updates won't install over previous builds until you add this ONE secret."
+          fi
+          if [ "$USE" = "1" ]; then
+            echo "COACH_KEYSTORE_FILE=$KS" >> "$GITHUB_ENV"
+            echo "signed=true" >> "$GITHUB_OUTPUT"
+            echo "Fixed release keystore validated — APK will be signed with the persistent key."
+          else
+            echo "signed=false" >> "$GITHUB_OUTPUT"
+            rm -f "$KS"
+          fi
+
+      - name: Build release APK
         working-directory: android
-        run: ./gradlew assembleDebug --no-daemon --stacktrace
+        run: |
+          RC=0
+          ./gradlew assembleRelease --no-daemon --stacktrace > /tmp/build.log 2>&1 || RC=$?
+          tail -n 120 /tmp/build.log
+          if [ "$RC" -ne 0 ]; then
+            {
+              grep -iE "could not (find|resolve|download)|unresolved reference|^e: |error:|what went wrong|caused by|FAILED|Searched in|Required by|no cached version|jitpack|tesseract|FAILURE:" /tmp/build.log | head -n 14
+              echo "----- build log tail -----"
+              tail -n 14 /tmp/build.log
+            } | while IFS= read -r line; do
+              line="${line//%/%25}"
+              [ -n "$line" ] && echo "::error::$line"
+            done
+            exit "$RC"
+          fi
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
         with:
-          name: COACH-debug-apk
-          path: android/app/build/outputs/apk/debug/app-debug.apk
+          name: COACH-release-apk
+          path: android/app/build/outputs/apk/release/app-release.apk
           if-no-files-found: error
+
+      - name: Publish OTA release (main only, fixed-key signed only)
+        if: github.ref == 'refs/heads/main' && steps.keystore.outputs.signed == 'true'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -e
+          APK=android/app/build/outputs/apk/release/app-release.apk
+          VER=$(grep -oP 'versionName\s*=\s*"\K[^"]+' android/app/build.gradle.kts)
+          TAG="v$VER"
+          cp "$APK" "COACH-$TAG.apk"
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" "COACH-$TAG.apk" --clobber
+          else
+            gh release create "$TAG" "COACH-$TAG.apk" \
+              --title "COACH $TAG" \
+              --notes "OTA-обновление COACH $TAG. Подписано фиксированным ключом — устанавливается поверх прежней версии с сохранением данных." \
+              --target "$GITHUB_SHA"
+          fi
