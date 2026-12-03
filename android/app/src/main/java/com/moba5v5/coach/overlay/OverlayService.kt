@@ -110,7 +110,7 @@ class OverlayService : Service() {
             try {
                 val mpm = getSystemService(Context.MEDIA_PROJECTION_SERVICE) as MediaProjectionManager
                 val projection = mpm.getMediaProjection(resultCode, resultData)
-                capture = ScreenCaptureManager(this, projection) { bmp ->
+                capture = ScreenCaptureManager(this, projection, { analyzer.isBusy() }) { bmp ->
                     frames++
                     analyzer.analyze(bmp) { a -> onScreen(a) }
                 }.also { it.start() }
@@ -121,7 +121,7 @@ class OverlayService : Service() {
         return START_NOT_STICKY
     }
 
-    // Реакция на распознанный экран (~1/сек). Авто-переключение только при СМЕНЕ экрана,
+    // Реакция на распознанный экран (по каждому проанализированному кадру). Авто-переключение только при СМЕНЕ экрана,
     // чтобы не сбивать ручной выбор вкладки внутри одного экрана.
     private fun onScreen(a: ScreenAnalyzer.ScreenState) {
         minute = a.minute; phase = a.phase; detectedScreen = a.screen
