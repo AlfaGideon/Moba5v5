@@ -129,4 +129,10 @@ object RuNames {
     }
 
     fun ruOrNull(name: String?, dict: Map<String, String>): String? = name?.let { ru(it, dict) }
+
+    // Точный перевод из словаря (или по базе «Name - Variant»); null — если в словаре нет.
+    fun lookup(name: String, dict: Map<String, String>): String? {
+        dict[name]?.let { return it }
+        return dict[name.split(" - ")[0].trim()]
+    }
 }

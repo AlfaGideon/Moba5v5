@@ -64,7 +64,8 @@ class LiveClient {
         for (d in recData(get("/academy/equipment/expanded", mapOf("size" to "200")))) {
             val id = d.optInt("equipid", 0); if (id == 0) continue
             val text = d.optString("equiptips") + " " + d.optString("equipskilldesc") + " " + d.optString("equipskill1")
-            out[id.toString()] = Item(id.toString(), d.optString("equipname"), RuNames.ru(d.optString("equipname"), RuNames.ITEMS), d.optString("equiptypename").lowercase(), d.optString("equipicon"), parseItemEffects(text))
+            val nm = d.optString("equipname")
+            out[id.toString()] = Item(id.toString(), nm, RuTranslator.name(nm, RuNames.ITEMS), d.optString("equiptypename").lowercase(), d.optString("equipicon"), parseItemEffects(text))
         }
         return out
     }
@@ -89,8 +90,8 @@ class LiveClient {
                 val talents = b.optJSONArray("new_rune_skill")?.let { a -> (0 until a.length()).map { i -> a.get(i).toString() } } ?: emptyList()
                 LiveBuild(
                     eq, b.optDouble("build_win_rate", 0.0), b.optDouble("build_pick_rate", 0.0),
-                    RuNames.ruOrNull(emData?.optString("emblemname")?.ifEmpty { emData.optJSONObject("emblemattr")?.optString("emblemname") }, RuNames.EMBLEMS),
-                    RuNames.ruOrNull(bsData?.optString("skillname"), RuNames.SPELLS),
+                    RuTranslator.nameOrNull(emData?.optString("emblemname")?.ifEmpty { emData.optJSONObject("emblemattr")?.optString("emblemname") }, RuNames.EMBLEMS),
+                    RuTranslator.nameOrNull(bsData?.optString("skillname"), RuNames.SPELLS),
                     emData?.optString("emblemid")?.ifEmpty { b.optString("runeid") } ?: "",
                     talents,
                     emData?.optString("attriicon") ?: "",
@@ -108,8 +109,10 @@ class LiveClient {
             // Ключ — giftid (его отдаёт new_rune_skill в сборках), tier = gifttiers (слот 1/2/3).
             val id = d.optString("giftid").ifEmpty { sk.optString("skillid") }
             if (id.isEmpty()) continue
-            out[id] = Emblem(id, RuNames.ru(sk.optString("skillname").ifEmpty { d.optString("emblemname") }, RuNames.TALENTS),
-                sk.optString("skilldesc").ifEmpty { sk.optString("skilldesc_text") },
+            val tName = sk.optString("skillname").ifEmpty { d.optString("emblemname") }
+            val tDesc = sk.optString("skilldesc").ifEmpty { sk.optString("skilldesc_text") }
+            out[id] = Emblem(id, RuTranslator.name(tName, RuNames.TALENTS),
+                RuTranslator.translate(tDesc),
                 sk.optString("skillicon"), d.optInt("gifttiers", 0))
         }
         return out

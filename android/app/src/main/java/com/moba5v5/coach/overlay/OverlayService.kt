@@ -466,6 +466,7 @@ class OverlayService : Service() {
         capture?.stop()
         scope.cancel()
         try { analyzer.tess?.close() } catch (_: Exception) {}
+        com.moba5v5.coach.data.RuTranslator.close()
         try { bubble?.let { wm.removeView(it) }; panel?.let { wm.removeView(it) } } catch (_: Exception) {}
     }
 }
