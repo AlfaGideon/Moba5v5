@@ -6,67 +6,51 @@ const brain = new CoachBrain({ lang: 'ru', rank: 'mythic', days: '7' });
 
 const LANES = [['exp', 'EXP'], ['gold', 'Gold'], ['mid', 'Mid'], ['jungle', 'Лес'], ['roam', 'Роум']];
 const state = {
-  myLane: 'gold',
-  enemies: [null, null, null, null, null],
-  allies: [null, null, null, null],
-  buildEnemies: [null, null, null, null, null],
-  myHero: null,
-  gameState: { minute: 10, goldDiff: 0, fedEnemy: '' },
-  lastCounters: [], lastBuild: null,
+  myLanes: ['gold'], enemies: [null, null, null, null, null], allies: [null, null, null, null],
+  buildEnemies: [null, null, null, null, null], myHero: null,
+  gameState: { minute: 10, goldDiff: 0, fedEnemy: '' }, lastCounters: [], lastBuild: null,
 };
 
 // ---------- утилиты ----------
+const esc = (s) => String(s).replace(/[&<>]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;' }[c]));
+const pct = (x) => (x * 100).toFixed(1) + '%';
 function findHero(...names) {
   for (const n of names) {
     const hit = brain.catalog.find((h) => norm(h.name) === norm(n) || norm(h.ru) === norm(n));
-    if (hit) return hit;
-    const s = brain.search(n); if (s.length) return s[0];
+    if (hit) return hit; const s = brain.search(n); if (s.length) return s[0];
   }
   return null;
 }
 function portrait(h, cls = '') {
-  if (h && h.head) return `<img class="${cls}" src="${h.head}" alt="" loading="lazy" onerror="this.outerHTML='<div class=ph>${(h.ru || h.name || '?')[0]}</div>'"/>`;
-  return `<div class="ph ${cls}">${(h?.ru || h?.name || '?')[0] || '?'}</div>`;
+  if (h && h.head) return `<img class="${cls}" src="${h.head}" alt="" loading="lazy" onerror="this.outerHTML='<div class=ph>${esc((h.ru || h.name || '?')[0])}</div>'"/>`;
+  return `<div class="ph ${cls}">${esc((h?.ru || h?.name || '?')[0] || '?')}</div>`;
 }
-const pct = (x) => (x * 100).toFixed(1) + '%';
+const rawJson = (obj) => `<details class="raw"><summary>Все поля (JSON)</summary><pre>${esc(JSON.stringify(obj, null, 2))}</pre></details>`;
 
-// ---------- статус ----------
 function renderStatus() {
   const s = brain.status();
   $('#statusDot').className = 'dot ' + (s.online ? 'live' : 'snap');
   const age = s.fetchedAt ? Math.round((Date.now() - s.fetchedAt) / 60000) : null;
   $('#statusText').textContent = s.online
-    ? `LIVE · ${s.heroes} героев · ${age !== null ? age + ' мин назад' : 'только что'}${s.patchApplied ? ' · патч-дельты: ' + s.patchApplied : ''}`
-    : `офлайн-снимок · ${s.heroes} героев (API недоступен)`;
+    ? `LIVE · ${s.heroes} героев · ${age !== null ? age + ' мин назад' : 'только что'}${s.account ? ' · 👤 аккаунт' : ''}${s.patchApplied ? ' · патч-дельты: ' + s.patchApplied : ''}`
+    : `офлайн-снимок · ${s.heroes} героев`;
 }
 
-// ---------- слоты героев ----------
-function makeSlot(container, arr, i, withImg = true) {
+// ---------- слоты ----------
+function makeSlot(container, arr, i) {
   const wrap = document.createElement('div'); wrap.className = 'slot';
   const img = document.createElement('div'); img.className = 'slot-img';
-  const inp = document.createElement('input');
-  inp.className = 'hero-input'; inp.setAttribute('list', 'heroList');
-  inp.placeholder = `герой ${i + 1}`;
-  const sync = () => {
-    const h = findHero(inp.value.trim());
-    arr[i] = h || null;
-    img.innerHTML = h ? portrait(h) : '';
-    if (h) inp.value = h.ru || h.name;
-    updateFedOptions();
-  };
+  const inp = document.createElement('input'); inp.className = 'hero-input'; inp.setAttribute('list', 'heroList'); inp.placeholder = `герой ${i + 1}`;
+  const sync = () => { const h = findHero(inp.value.trim()); arr[i] = h || null; img.innerHTML = h ? portrait(h) : ''; if (h) inp.value = h.ru || h.name; updateFedOptions(); };
   inp.addEventListener('change', sync);
   wrap.append(img, inp); container.append(wrap);
-  return { inp, sync, set: (h) => { arr[i] = h; inp.value = h ? (h.ru || h.name) : ''; img.innerHTML = h ? portrait(h) : ''; } };
+  return { inp, set: (h) => { arr[i] = h; inp.value = h ? (h.ru || h.name) : ''; img.innerHTML = h ? portrait(h) : ''; } };
 }
 let enemySlotCtl = [], allySlotCtl = [], buildEnemySlotCtl = [];
-
 function buildSlots() {
-  const es = $('#enemySlots'); es.innerHTML = ''; enemySlotCtl = [];
-  for (let i = 0; i < 5; i++) enemySlotCtl.push(makeSlot(es, state.enemies, i));
-  const as = $('#allySlots'); as.innerHTML = ''; allySlotCtl = [];
-  for (let i = 0; i < 4; i++) allySlotCtl.push(makeSlot(as, state.allies, i));
-  const bs = $('#buildEnemySlots'); bs.innerHTML = ''; buildEnemySlotCtl = [];
-  for (let i = 0; i < 5; i++) buildEnemySlotCtl.push(makeSlot(bs, state.buildEnemies, i));
+  const es = $('#enemySlots'); es.innerHTML = ''; enemySlotCtl = []; for (let i = 0; i < 5; i++) enemySlotCtl.push(makeSlot(es, state.enemies, i));
+  const as = $('#allySlots'); as.innerHTML = ''; allySlotCtl = []; for (let i = 0; i < 4; i++) allySlotCtl.push(makeSlot(as, state.allies, i));
+  const bs = $('#buildEnemySlots'); bs.innerHTML = ''; buildEnemySlotCtl = []; for (let i = 0; i < 5; i++) buildEnemySlotCtl.push(makeSlot(bs, state.buildEnemies, i));
 }
 function updateFedOptions() {
   const sel = $('#fedEnemy'); const cur = sel.value;
@@ -74,16 +58,15 @@ function updateFedOptions() {
   sel.value = cur;
 }
 
-// ---------- рендер рекомендаций ----------
+// ---------- драфт ----------
 function suggCard(s, maxScore, kind) {
   const h = s.hero; const st = brain.stats[h.id] || {};
   const w = maxScore > 0 ? Math.max(6, (s.score / maxScore) * 100) : 6;
-  const reasons = (s.reasons || []).map((r) => `<span class="reason ${/Moonton|винрейт/.test(r) ? 'live' : ''}">${r}</span>`).join('');
-  const meta = kind === 'ban'
-    ? `WR ${st.win ? pct(st.win) : '—'} · бан ${st.ban ? pct(st.ban) : '—'}`
-    : `WR ${st.win ? pct(st.win) : '—'} · ${(h.roles || []).join('/')}`;
+  const reasons = (s.reasons || []).map((r) => `<span class="reason ${/Moonton|винрейт|пула/.test(r) ? 'live' : ''} ${/не куплен/.test(r) ? 'warn' : ''}">${esc(r)}</span>`).join('');
+  const ownedBadge = s.owned === false ? '<span class="badge-unowned">не куплен</span>' : '';
+  const meta = kind === 'ban' ? `WR ${st.win ? pct(st.win) : '—'} · бан ${st.ban ? pct(st.ban) : '—'}` : `WR ${st.win ? pct(st.win) : '—'} · ${(h.roles || []).join('/')}`;
   return `<div class="sugg-item">${portrait(h)}<div class="si-body">
-    <div class="si-top"><span class="si-name">${h.ru || h.name}</span><span class="si-score">${s.score.toFixed(1)}</span></div>
+    <div class="si-top"><span class="si-name">${esc(h.ru || h.name)} ${ownedBadge}</span><span class="si-score">${s.score.toFixed(1)}</span></div>
     <div class="si-meta">${meta}${s.kit && !s.kit.known ? ' · новый герой' : ''}</div>
     <div class="reasons">${reasons}</div><div class="bar"><i style="width:${w}%"></i></div></div></div>`;
 }
@@ -91,25 +74,26 @@ async function renderDraft() {
   const enemies = state.enemies.filter(Boolean);
   if (!enemies.length) { $('#counterList').innerHTML = '<div class="empty">Добавь хотя бы одного врага.</div>'; $('#banList').innerHTML = ''; return; }
   $('#counterList').innerHTML = '<div class="empty">Считаю…</div>';
+  brain.ownedOnly = $('#ownedOnly').checked;
   const [counters, bans] = await Promise.all([
-    brain.counters({ myLane: state.myLane, enemies, allies: state.allies.filter(Boolean) }),
-    Promise.resolve(brain.bans({ myLane: state.myLane })),
+    brain.counters({ myLanes: state.myLanes, enemies, allies: state.allies.filter(Boolean) }),
+    Promise.resolve(brain.bans({ myLanes: state.myLanes })),
   ]);
   state.lastCounters = counters;
   const top = counters.slice(0, 8); const max = top[0]?.score || 1;
-  $('#counterList').innerHTML = top.length ? top.map((s) => suggCard(s, max, 'counter')).join('') : '<div class="empty">Нет подходящих героев под линию.</div>';
+  $('#counterList').innerHTML = top.length ? top.map((s) => suggCard(s, max, 'counter')).join('') : '<div class="empty">Нет подходящих героев (проверь роли/фильтр купленных).</div>';
   const tb = bans.slice(0, 6); const mb = tb[0]?.score || 1;
   $('#banList').innerHTML = tb.map((s) => suggCard(s, mb, 'ban')).join('');
   updateBubble();
 }
 
+// ---------- сборка ----------
 const ICON = { antiheal: '🩸', armor: '🛡', magicDef: '🔮', physPen: '🗡', magicPen: '✨', percentHP: '💥', trueDamage: '⚡', physImmunity: '🌪', magicShield: '🛡', revive: '♻️', stasis: '❄️', tenacity: '⛓', crit: '🎯', attackSpeed: '⚔️', physAtk: '🗡', magicPower: '🔮', hp: '❤️', cdr: '⏱', spellVamp: '🧛', lifesteal: '🧛', slow: '🐌', mana: '💧', moveSpeed: '👟' };
 function itemCard(entry, i) {
   const it = entry.item || {};
   const situ = /→|лечение|урона|танк|бурст|контрол|раскорм|лейт/i.test(entry.reason || '');
   const img = it.icon ? `<img src="${it.icon}" alt="" onerror="this.outerHTML='<div class=iph>🎒</div>'"/>` : '<div class="iph">🎒</div>';
-  return `<div class="item ${situ ? 'situ' : ''}"><span class="order">${i + 1}</span>${img}
-    <div class="iname">${it.ru || it.name || '—'}</div><div class="ireason">${entry.reason || ''}</div></div>`;
+  return `<div class="item ${situ ? 'situ' : ''}"><span class="order">${i + 1}</span>${img}<div class="iname">${esc(it.ru || it.name || '—')}</div><div class="ireason">${esc(entry.reason || '')}</div></div>`;
 }
 async function renderBuild() {
   if (!state.myHero) { $('#buildList').innerHTML = '<div class="empty">Выбери своего героя.</div>'; return; }
@@ -117,77 +101,191 @@ async function renderBuild() {
   const res = await brain.build({ myHero: state.myHero, enemies: state.buildEnemies.filter(Boolean), allies: [], gameState: state.gameState });
   state.lastBuild = res;
   $('#buildSource').textContent = res.source === 'live' ? 'живое ядро топов + адаптация' : 'вычислено по скейлу и угрозам';
-  const needs = Object.entries(res.needs || {}).map(([k, v]) => `<span class="chip"><b>${needRu(k)}</b> · ${v.why}</span>`).join('');
-  $('#needsRow').innerHTML = needs || '<span class="note">Особых угроз нет — стандартное ядро.</span>';
+  $('#needsRow').innerHTML = Object.entries(res.needs || {}).map(([k, v]) => `<span class="chip"><b>${needRu(k)}</b> · ${esc(v.why)}</span>`).join('') || '<span class="note">Особых угроз нет — стандартное ядро.</span>';
   $('#buildList').innerHTML = res.items.map((e, i) => itemCard(e, i)).join('');
-  $('#spellEmblem').innerHTML = `${res.spell ? `<span class="se">Заклинание: <b>${res.spell}</b></span>` : ''}${res.emblem ? `<span class="se">Эмблема: <b>${res.emblem}</b></span>` : ''}`;
+  $('#spellEmblem').innerHTML = `${res.spell ? `<span class="se">Заклинание: <b>${esc(res.spell)}</b></span>` : ''}${res.emblem ? `<span class="se">Эмблема: <b>${esc(res.emblem)}</b></span>` : ''}`;
   updateBubble();
 }
 const needRu = (k) => ({ antiHeal: 'Антихил', armor: 'Броня', magicDef: 'Маг. защита', physPen: 'Физ. пробой', magicPen: 'Маг. пробой', tankKill: 'Против танков', physImmunity: 'Иммун. к физ.', magicSurvive: 'Выжить от магов', tenacity: 'Стойкость', burstSurvive: 'Пережить бурст', lateSurvive: 'Лейт', kite: 'Кайт' }[k] || k);
 
+// ---------- подготовка ----------
+async function prepCard(heroId) {
+  const p = await brain.prep(heroId); if (!p) return '';
+  const items = p.items.map((it, i) => `<span class="prep-item">${i + 1}. ${esc(it?.ru || it?.name || '?')}</span>`).join('');
+  const talents = p.talents.length ? p.talents.map((t) => `<span class="reason live">${esc(t)}</span>`).join('') : '<span class="note">таланты из живой сборки</span>';
+  return `<div class="prep-card">${portrait(p.hero)}<div class="pc-body">
+    <div class="si-top"><span class="si-name">${esc(p.hero.ru || p.hero.name)} <span class="hint">${p.lane}</span></span><span class="si-score">${p.win ? 'WR ' + pct(p.win) : p.source}</span></div>
+    <div class="pc-row"><b>Эмблема:</b> ${esc(p.emblem || '—')} · <b>Заклинание:</b> ${esc(p.spell || '—')}</div>
+    <div class="reasons">${talents}</div>
+    <div class="prep-items">${items || '<span class="note">ядро из live-сборки появится в live-режиме</span>'}</div>
+  </div></div>`;
+}
+async function renderPrep(heroId) {
+  $('#prepList').innerHTML = '<div class="empty">Готовлю карточку…</div>';
+  $('#prepList').innerHTML = (await prepCard(heroId)) || '<div class="empty">Герой не найден.</div>';
+}
+async function renderPrepPool() {
+  if (!brain.pool.length) { $('#prepList').innerHTML = '<div class="empty">Подключи аккаунт — пул появится автоматически. Или подготовь героя вручную.</div>'; return; }
+  $('#prepList').innerHTML = '<div class="empty">Готовлю пул…</div>';
+  const cards = await Promise.all(brain.pool.slice(0, 8).map((p) => prepCard(p.id)));
+  $('#prepList').innerHTML = cards.join('');
+}
+
+// ---------- фан ----------
+function renderFun(heroId) {
+  const list = brain.fun(heroId);
+  if (!list.length) { $('#funList').innerHTML = '<div class="empty">Для этого героя нет подходящих фан-тем.</div>'; return; }
+  $('#funList').innerHTML = list.map((f) => {
+    const items = f.items.map((e, i) => `<span class="prep-item">${i + 1}. ${esc(e.item?.ru || e.item?.name || '?')}</span>`).join('');
+    return `<div class="fun-card"><div class="fun-head"><span class="fun-emoji">${f.theme.emoji}</span><b>${esc(f.theme.ru)}</b><span class="fun-rating">${'★'.repeat(f.fun)}</span></div>
+      <p class="note">${esc(f.theme.desc)}</p>
+      <div class="prep-items">${items}</div>
+      <div class="fun-meta"><span class="reason live">Заклинание: ${esc(f.spell)}</span><span class="reason">Когда: ${esc(f.viability)}</span><span class="reason">Против: ${esc(f.against)}</span></div></div>`;
+  }).join('');
+}
+
+// ---------- карта / макро ----------
+function renderMap() {
+  const min = +$('#mapMinute').value;
+  $('#mapMinuteVal').textContent = min;
+  const phase = min < 5 ? 'ранняя игра (лейнинг)' : min < 12 ? 'мид-гейм (объекты и ротации)' : 'лейт-гейм (тимфайты)';
+  $('#mapPhase').textContent = `Фаза: ${phase}`;
+  const tips = [];
+  if (min < 2) tips.push(['🐢 Черепаха', 'Появится в 2:00 — подготовь ротацию и вижн реки.']);
+  if (min >= 2 && min < 8) tips.push(['🐢 Черепаха активна', 'Контести или трейди объект; не отдавай бесплатно.']);
+  if (min >= 8) tips.push(['👹 Лорд', 'Доступен с 8:00 — контроль реки и вижн перед файтом.']);
+  if (min >= 12) tips.push(['👹 Эволюционировавший Лорд', 'Группируйтесь, не деритесь поодиночке.']);
+  if (min < 5) tips.push(['🌱 Лейнинг', 'Фарми и не умирай: первый предмет решает линию.']);
+  if (min >= 5 && min < 12) tips.push(['🔄 Ротации', 'После пуша линии смещайся к объекту или на помощь союзнику.']);
+  if (min >= 12) tips.push(['🛡 Лейт-гейм', 'Один файт решает игру: играй от вижна и не заходи первым без контроля.']);
+  tips.push(['👁 Минимап', 'Враги пропали с карты = возможный ганг. Отходи под башню.']);
+  const lanes = state.myLanes.includes('all') ? ['exp', 'gold', 'mid', 'jungle', 'roam'] : state.myLanes;
+  const laneTips = {
+    exp: 'EXP: трейдись после прокаста врага, зови лесника на ганг к 2:00.',
+    gold: 'Gold: фарми безопасно, первый предмет — до первой драки за черепаху.',
+    mid: 'Mid: пуш → ротация на черепаху/ганг; держи вижн кустов реки.',
+    jungle: 'Лес: полный клир к 1:30 → ганг или черепаха; следи за таймингами бафа.',
+    roam: 'Роум: вижн реки и кустов, прикрывай керри, открывай файт контролем.',
+  };
+  lanes.forEach((l) => { if (laneTips[l]) tips.push([' ' + l.toUpperCase(), laneTips[l]]); });
+  $('#mapTips').innerHTML = tips.map(([t, b]) => `<div class="prep-card"><div class="pc-body"><b>${t}</b><div class="pc-row">${b}</div></div></div>`).join('');
+}
+
 // ---------- патч ----------
 let parsedDeltas = [];
 function renderDeltas() {
-  $('#deltaList').innerHTML = parsedDeltas.length
-    ? parsedDeltas.map((d) => `<div class="delta"><span class="${d.dir > 0 ? 'up' : 'down'}">${d.dir > 0 ? '▲ баф' : '▼ нерф'}</span><b>${d.hero}</b>${d.rework ? ' · реворк' : ''}<span class="note">${d.note || ''}</span></div>`).join('')
-    : '<div class="empty">Дельты не найдены.</div>';
+  $('#deltaList').innerHTML = parsedDeltas.length ? parsedDeltas.map((d) => `<div class="delta"><span class="${d.dir > 0 ? 'up' : 'down'}">${d.dir > 0 ? '▲ баф' : '▼ нерф'}</span><b>${esc(d.hero)}</b>${d.rework ? ' · реворк' : ''}<span class="note">${esc(d.note || '')}</span></div>`).join('') : '<div class="empty">Дельты не найдены.</div>';
 }
 function renderPatchImpact(applied) {
-  $('#patchImpact').innerHTML = applied.length
-    ? applied.map((d) => { const h = brain.byId(d.heroId); const st = brain.stats[d.heroId] || {}; return `<div class="sugg-item">${portrait(h)}<div class="si-body"><div class="si-top"><span class="si-name">${d.hero}</span><span class="si-score">${d.dir > 0 ? '▲' : '▼'} WR ${st.win ? pct(st.win) : ''}</span></div><div class="reasons"><span class="reason ${d.dir > 0 ? 'live' : ''}">${d.note || (d.dir > 0 ? 'баф' : 'нерф')}</span></div></div></div>`; }).join('')
-    : '<div class="empty">Примени дельты, чтобы увидеть эффект.</div>';
+  $('#patchImpact').innerHTML = applied.length ? applied.map((d) => { const h = brain.byId(d.heroId); const st = brain.stats[d.heroId] || {}; return `<div class="sugg-item">${portrait(h)}<div class="si-body"><div class="si-top"><span class="si-name">${esc(d.hero)}</span><span class="si-score">${d.dir > 0 ? '▲' : '▼'} WR ${st.win ? pct(st.win) : ''}</span></div><div class="reasons"><span class="reason ${d.dir > 0 ? 'live' : ''}">${esc(d.note || (d.dir > 0 ? 'баф' : 'нерф'))}</span></div></div></div>`; }).join('') : '<div class="empty">Примени дельты, чтобы увидеть эффект.</div>';
 }
 
-// ---------- плавающий виджет ----------
+// ---------- аккаунт + дашборд ----------
+const accMsg = (t, ok = true) => { $('#accMsg').textContent = t; $('#accMsg').style.color = ok ? 'var(--mut)' : 'var(--bad)'; };
+function kv(label, val) { return `<div class="kv"><span>${label}</span><b>${esc(val ?? '—')}</b></div>`; }
+async function renderDashboard() {
+  if (!brain.account.connected) { $('#dashboard').style.opacity = 0.4; return; }
+  $('#dashboard').style.opacity = 1;
+  const d = await brain.accountDashboard();
+  const p = d.info || {};
+  $('#dashProfile').innerHTML = `<div class="sugg-item">${p.avatar ? `<img src="${p.avatar}" alt=""/>` : '<div class="ph">👤</div>'}<div class="si-body"><div class="si-name">${esc(p.name || 'Игрок')}</div><div class="si-meta">ID ${esc(p.roleId)} · зона ${esc(p.zoneId)} · ${esc(p.reg_country)}</div></div></div>`
+    + kv('Уровень', p.level) + kv('Текущий ранг', p.rank_level) + kv('Исторический ранг', p.history_rank_level) + rawJson(d.info);
+  const s = d.stats || {}; const wr = s.tc ? (s.wc / s.tc) : null;
+  const hl = [['hk', 'Рекорд убийств'], ['ma', 'Рекорд ассистов'], ['ms', 'Рекорд серии'], ['mdt', 'Рекорд урона'], ['mg', 'Рекорд золота'], ['mtd', 'Урон строениям'], ['mo', 'Любимый герой']];
+  $('#dashStats').innerHTML = kv('Победы / Матчи', `${s.wc ?? '—'} / ${s.tc ?? '—'}`) + kv('Винрейт', wr != null ? pct(wr) : '—') + kv('MVP', s.mvpc) + kv('Серия побед', s.wsc)
+    + hl.filter(([k]) => s[k]).map(([k, l]) => kv(l, s[k]?.v ?? s[k])).join('') + rawJson(d.stats);
+  $('#dashSeason').innerHTML = kv('Текущий сезон (sid)', d.sid) + kv('Все сезоны', (d.sids || []).join(', ')) + rawJson(d.sids);
+  const freq = Array.isArray(d.frequent) ? d.frequent : [];
+  $('#dashFrequent').innerHTML = freq.length ? freq.map((f) => { const h = brain.byId(f.id) || { name: f.name, ru: f.name, head: f.icon }; const wr2 = f.tc ? f.wc / f.tc : null; return `<div class="sugg-item">${portrait(h)}<div class="si-body"><div class="si-top"><span class="si-name">${esc(h.ru || h.name || f.id)}</span><span class="si-score">WR ${wr2 != null ? pct(wr2) : '—'}</span></div><div class="si-meta">${f.tc} матчей · ${f.wc} побед</div></div></div>`; }).join('') + rawJson(d.frequent) : '<div class="empty">Нет данных.</div>';
+  const matches = d.matches?.list || [];
+  $('#dashMatches').innerHTML = matches.length ? matches.map((m) => { const h = brain.byId(m.hid) || { name: m.hid_e?.n, head: m.hid_e?.i2x }; const win = m.res === 1; return `<div class="match-row" data-bid="${m.bid}">${portrait(h)}<div class="si-body"><div class="si-top"><span class="si-name">${esc(h.ru || h.name || m.hid)}</span><span class="badge ${win ? 'win' : 'loss'}">${win ? 'Победа' : 'Поражение'}</span></div><div class="si-meta">KDA ${m.k}/${m.d}/${m.a} ${m.mvp ? '· MVP' : ''} · ${esc(m.bid_s || '')} · ${new Date((m.ts || 0) * 1000).toLocaleDateString('ru')}</div><div class="match-details"></div></div></div>`; }).join('') + rawJson(d.matches) : '<div class="empty">Нет матчей.</div>';
+  document.querySelectorAll('.match-row').forEach((row) => row.addEventListener('click', async () => {
+    const det = row.querySelector('.match-details'); if (det.innerHTML) { det.innerHTML = ''; return; }
+    det.innerHTML = '<span class="note">Загружаю детали…</span>';
+    try { const players = await brain.account.matchDetails(row.dataset.bid); det.innerHTML = (Array.isArray(players) ? players : []).map((pl) => `<div class="md-player">${esc(pl.rname || pl.rid)} · ${esc(pl.hid_e?.n || pl.hid)} · ${pl.k}/${pl.d}/${pl.a} ${pl.mvp ? 'MVP' : ''}</div>`).join('') + rawJson(players); }
+    catch (e) { det.innerHTML = `<span class="note">Не удалось загрузить: ${esc(e.message)}</span>`; }
+  }));
+  const fr = d.friends?.fs || [];
+  $('#dashFriends').innerHTML = fr.length ? fr.map((f) => kv(f.f?.n || f.frid, `вместе ${f.tbc ?? '—'} матчей, ${f.twc ?? '—'} побед`)).join('') + rawJson(d.friends) : '<div class="empty">Список друзей пуст или скрыт.</div>' + rawJson(d.friends);
+  $('#dashPrivacy').innerHTML = rawJson(d.privacy);
+}
+function renderOwnedGrid(filter = '') {
+  const n = norm(filter);
+  const heroes = brain.catalog.filter((h) => !n || norm(h.name).includes(n) || norm(h.ru).includes(n));
+  const ownedSet = new Set((brain.owned || []).map(String));
+  $('#ownedCount').textContent = `Куплено: ${ownedSet.size} из ${brain.catalog.length}`;
+  $('#ownedGrid').innerHTML = heroes.map((h) => `<button class="owned-chip ${ownedSet.has(String(h.id)) ? 'on' : ''}" data-id="${h.id}">${esc(h.ru || h.name)}</button>`).join('');
+  document.querySelectorAll('.owned-chip').forEach((b) => b.addEventListener('click', () => {
+    const id = b.dataset.id;
+    if (ownedSet.has(id)) brain.removeOwned(id); else brain.addOwned(id);
+    renderOwnedGrid($('#ownedSearch').value);
+  }));
+}
+async function renderAccount() {
+  const st = brain.status();
+  if (!st.account) { $('#accConnect').classList.remove('hidden'); $('#accConnected').classList.add('hidden'); $('#dashboard').style.opacity = 0.4; renderOwnedGrid($('#ownedSearch').value); return; }
+  $('#accConnect').classList.add('hidden'); $('#accConnected').classList.remove('hidden');
+  const p = st.profile || {};
+  $('#accProfile').innerHTML = `<div class="sugg-item">${p.avatar ? `<img src="${p.avatar}" alt=""/>` : '<div class="ph">👤</div>'}<div class="si-body"><div class="si-name">${esc(p.name || 'Игрок')}</div><div class="si-meta">Уровень ${p.level || '—'} · ранг ${p.rank_level || '—'} · статистика: ${st.rank}</div></div></div>`;
+  $('#personalize').checked = brain.personalize;
+  renderOwnedGrid($('#ownedSearch').value);
+  await renderDashboard();
+}
+
+// ---------- пузырь ----------
 function updateBubble() {
   const tips = [];
-  if (state.lastCounters.length) { const c = state.lastCounters[0]; tips.push(`<div class="tip">🎯 Пик: <b>${c.hero.ru || c.hero.name}</b><br>${c.reasons[0] || ''}</div>`); }
-  if (state.lastBuild) { const situ = state.lastBuild.items.find((e) => /→/.test(e.reason || '')); if (situ) tips.push(`<div class="tip">🛠 Купи: <b>${situ.item?.ru || situ.item?.name}</b><br>${situ.reason}</div>`); }
+  if (state.lastCounters.length) { const c = state.lastCounters[0]; tips.push(`<div class="tip">🎯 Пик: <b>${esc(c.hero.ru || c.hero.name)}</b><br>${esc(c.reasons[0] || '')}</div>`); }
+  if (state.lastBuild) { const situ = state.lastBuild.items.find((e) => /→/.test(e.reason || '')); if (situ) tips.push(`<div class="tip">🛠 Купи: <b>${esc(situ.item?.ru || situ.item?.name)}</b><br>${esc(situ.reason)}</div>`); }
   $('#bpBody').innerHTML = tips.join('') || 'Рассчитай драфт или сборку — подсказка появится здесь.';
 }
 function initBubble() {
-  const b = $('#bubble'); const panel = $('#bubblePanel');
-  let drag = null;
+  const b = $('#bubble'); const panel = $('#bubblePanel'); let drag = null;
   b.addEventListener('pointerdown', (e) => { drag = { x: e.clientX, y: e.clientY, r: b.getBoundingClientRect(), moved: false }; b.setPointerCapture(e.pointerId); });
   b.addEventListener('pointermove', (e) => { if (!drag) return; const dx = e.clientX - drag.x, dy = e.clientY - drag.y; if (Math.abs(dx) + Math.abs(dy) > 4) drag.moved = true; b.style.right = 'auto'; b.style.bottom = 'auto'; b.style.left = Math.max(4, Math.min(innerWidth - 66, drag.r.left + dx)) + 'px'; b.style.top = Math.max(4, Math.min(innerHeight - 66, drag.r.top + dy)) + 'px'; });
   b.addEventListener('pointerup', () => { if (drag && !drag.moved) panel.classList.toggle('hidden'); drag = null; });
   $('#bpClose').addEventListener('click', () => panel.classList.add('hidden'));
 }
 
-// ---------- инициализация ----------
-function populateDatalist() {
-  $('#heroList').innerHTML = brain.catalog.map((h) => `<option value="${h.ru || h.name}">`).join('');
+// ---------- роли ----------
+function renderLaneState() {
+  const gen = state.myLanes.includes('all');
+  $('#generalistBtn').classList.toggle('active', gen);
+  document.querySelectorAll('#laneRow .lane').forEach((b) => b.classList.toggle('active', !gen && state.myLanes.includes(b.dataset.lane)));
 }
 function initLanes() {
   const row = $('#laneRow'); row.innerHTML = '';
   for (const [id, label] of LANES) {
-    const b = document.createElement('button'); b.className = 'lane' + (id === state.myLane ? ' active' : ''); b.textContent = label;
-    b.onclick = () => { state.myLane = id; [...row.children].forEach((c) => c.classList.remove('active')); b.classList.add('active'); };
+    const b = document.createElement('button'); b.className = 'lane'; b.textContent = label; b.dataset.lane = id;
+    b.onclick = () => { state.myLanes = state.myLanes.filter((x) => x !== 'all'); const i = state.myLanes.indexOf(id); if (i >= 0) state.myLanes.splice(i, 1); else state.myLanes.push(id); if (!state.myLanes.length) state.myLanes = ['all']; renderLaneState(); };
     row.append(b);
   }
+  $('#generalistBtn').onclick = () => { state.myLanes = ['all']; renderLaneState(); };
+  renderLaneState();
 }
 function switchTab(name) {
   document.querySelectorAll('.tab').forEach((t) => t.classList.toggle('active', t.dataset.tab === name));
   document.querySelectorAll('.panel').forEach((p) => p.classList.toggle('active', p.id === 'tab-' + name));
 }
+function populateDatalist() { $('#heroList').innerHTML = brain.catalog.map((h) => `<option value="${esc(h.ru || h.name)}">`).join(''); }
 
 async function main() {
   await brain.init();
-  populateDatalist(); renderStatus(); initLanes(); buildSlots(); initBubble();
+  populateDatalist(); renderStatus(); initLanes(); buildSlots(); initBubble(); renderOwnedGrid('');
 
   document.querySelectorAll('.tab').forEach((t) => t.addEventListener('click', () => switchTab(t.dataset.tab)));
-  $('#refreshBtn').onclick = async () => { $('#statusText').textContent = 'обновляю…'; await brain.refresh(); populateDatalist(); renderStatus(); buildSlots(); };
+  $('#refreshBtn').onclick = async () => { $('#statusText').textContent = 'обновляю…'; await brain.refresh(); populateDatalist(); renderStatus(); buildSlots(); renderOwnedGrid($('#ownedSearch').value); };
   $('#rankSel').onchange = async (e) => { brain.setRank(e.target.value); await brain.refresh(); renderStatus(); };
   $('#calcDraft').onclick = renderDraft;
+  $('#ownedOnly').onchange = () => { if (state.enemies.some(Boolean)) renderDraft(); };
   $('#calcBuild').onclick = renderBuild;
-
   $('#myHero').addEventListener('change', (e) => { state.myHero = findHero(e.target.value.trim()); if (state.myHero) e.target.value = state.myHero.ru || state.myHero.name; });
   $('#minute').oninput = (e) => { state.gameState.minute = +e.target.value; $('#minuteVal').textContent = e.target.value; };
   $('#gold').oninput = (e) => { state.gameState.goldDiff = +e.target.value; $('#goldVal').textContent = +e.target.value === 0 ? 'равно' : (+e.target.value > 0 ? '+' : '') + e.target.value; };
   $('#fedEnemy').onchange = (e) => { state.gameState.fedEnemy = e.target.value; };
 
   $('#sampleDraft').onclick = () => {
-    state.myLane = 'gold'; initLanes();
+    state.myLanes = ['gold']; renderLaneState();
     const en = ['Тигрил', 'Линг', 'Валентина', 'Ю Чжун', 'Эстес'].map((n) => findHero(n));
     const al = ['Франко', 'Фредринн', 'Фарса', 'Теризла'].map((n) => findHero(n));
     enemySlotCtl.forEach((c, i) => c.set(en[i] || null)); allySlotCtl.forEach((c, i) => c.set(al[i] || null));
@@ -201,51 +299,34 @@ async function main() {
     renderBuild();
   };
 
-  $('#samplePatch').onclick = () => { $('#patchText').value = 'Патч 2.2.24:\nЛинг усилен: урон ульты увеличен на 12%.\nЭстес ослаблен: лечение снижено на 15%.\nХуфра усилен: радиус мяча увеличен.\nФанни ослаблена: урон кабелей снижен.\nЮ Чжун усилен: вампиризм в форме дракона повышен.'; };
+  // подготовка
+  $('#prepBtn').onclick = () => { const h = findHero($('#prepHero').value.trim()); if (h) renderPrep(h.id); else $('#prepList').innerHTML = '<div class="empty">Выбери героя.</div>'; };
+  $('#prepPoolBtn').onclick = renderPrepPool;
+  // фан
+  $('#funBtn').onclick = () => { const h = findHero($('#funHero').value.trim()); if (h) renderFun(h.id); else $('#funList').innerHTML = '<div class="empty">Выбери героя.</div>'; };
+  $('#funRandomBtn').onclick = () => { const h = brain.catalog[Math.floor(Math.random() * brain.catalog.length)]; $('#funHero').value = h.ru || h.name; renderFun(h.id); };
+  // карта
+  $('#mapMinute').oninput = renderMap; renderMap();
+
+  // патч
+  $('#samplePatch').onclick = () => { $('#patchText').value = 'Патч 2.2.24:\nЛинг усилен: урон ульты увеличен на 12%.\nЭстес ослаблен: лечение снижено на 15%.\nХуфра усилен: радиус мяча увеличен.\nФанни ослаблена: урон кабелей снижен.\nЮ Чжун усилен: вампиризм повышен.'; };
   $('#parsePatch').onclick = () => { parsedDeltas = brain.parsePatch($('#patchText').value); renderDeltas(); };
   $('#applyPatch').onclick = () => { if (!parsedDeltas.length) parsedDeltas = brain.parsePatch($('#patchText').value); const applied = brain.applyPatch(parsedDeltas); renderPatchImpact(applied); renderStatus(); };
   $('#resetPatch').onclick = async () => { parsedDeltas = []; await brain.resetPatch(); renderDeltas(); renderPatchImpact([]); renderStatus(); };
   $('#trendBtn').onclick = async () => {
     const h = findHero($('#trendHero').value.trim()); if (!h) { $('#trendResult').innerHTML = '<div class="empty">Выбери героя.</div>'; return; }
     $('#trendResult').innerHTML = '<div class="empty">Загружаю тренд…</div>';
-    const s = await brain.trendShift(h.id);
-    const cls = s.signal === 'buff' ? 'buff' : s.signal === 'nerf' ? 'nerf' : '';
-    $('#trendResult').innerHTML = `<div class="trend-box ${cls}"><b>${h.ru || h.name}</b>: ${s.signal === 'buff' ? '▲ баф' : s.signal === 'nerf' ? '▼ нерф' : '→ стабильно'} (${s.delta >= 0 ? '+' : ''}${s.delta.toFixed(2)} п.п. WR за неделю)<br><span class="note">${s.recent ? `WR сейчас ${(s.recent * 100).toFixed(1)}% → было ${(s.prior * 100).toFixed(1)}%` : 'мало данных (нужен live-режим)'}</span></div>`;
+    const s = await brain.trendShift(h.id); const cls = s.signal === 'buff' ? 'buff' : s.signal === 'nerf' ? 'nerf' : '';
+    $('#trendResult').innerHTML = `<div class="trend-box ${cls}"><b>${esc(h.ru || h.name)}</b>: ${s.signal === 'buff' ? '▲ баф' : s.signal === 'nerf' ? '▼ нерф' : '→ стабильно'} (${s.delta >= 0 ? '+' : ''}${s.delta.toFixed(2)} п.п.)<br><span class="note">${s.recent ? `WR ${(s.recent * 100).toFixed(1)}% → было ${(s.prior * 100).toFixed(1)}%` : 'мало данных (нужен live)'}</span></div>`;
   };
 
-  // ---- Аккаунт ----
-  const accMsg = (t, ok = true) => { $('#accMsg').textContent = t; $('#accMsg').style.color = ok ? 'var(--mut)' : 'var(--bad)'; };
-  async function renderAccount() {
-    const st = brain.status();
-    if (!st.account) { $('#accConnect').classList.remove('hidden'); $('#accConnected').classList.add('hidden'); $('#poolList').innerHTML = '<div class="empty">Подключи аккаунт, чтобы увидеть свой пул.</div>'; return; }
-    $('#accConnect').classList.add('hidden'); $('#accConnected').classList.remove('hidden');
-    const p = st.profile || {};
-    $('#accProfile').innerHTML = `<div class="sugg-item">${p.avatar ? `<img src="${p.avatar}" alt=""/>` : '<div class="ph">👤</div>'}<div class="si-body"><div class="si-name">${p.name || 'Игрок'}</div><div class="si-meta">Уровень ${p.level || '—'} · ранг ${p.rank_level || '—'} · статистика под ранг: ${st.rank}</div></div></div>`;
-    $('#personalize').checked = brain.personalize;
-    $('#poolList').innerHTML = '<div class="empty">Загружаю личный винрейт…</div>';
-    const stats = await brain.personalHeroStats();
-    $('#poolList').innerHTML = stats.length ? stats.map((s) => {
-      const h = brain.byId(s.id) || { name: s.name, ru: s.name, head: s.icon };
-      const wr = s.wr != null ? pct(s.wr) : '—';
-      return `<div class="sugg-item">${portrait(h)}<div class="si-body"><div class="si-top"><span class="si-name">${h.ru || h.name || s.name || s.id}</span><span class="si-score">WR ${wr}</span></div><div class="si-meta">${s.tc || 0} матчей · ${s.wc || 0} побед</div><div class="bar"><i style="width:${s.wr != null ? s.wr * 100 : 50}%"></i></div></div></div>`;
-    }).join('') : '<div class="empty">Нет данных о частых героях за сезон.</div>';
-  }
-  $('#sendCode').onclick = async () => {
-    const r = $('#roleId').value.trim(), z = $('#zoneId').value.trim();
-    if (!r || !z) return accMsg('Введи Game ID и Server ID.', false);
-    accMsg('Отправляю код…');
-    try { await brain.account.sendCode(r, z); $('#vcRow').classList.remove('hidden'); accMsg('Код отправлен во внутриигровую почту (действует 5 минут).'); }
-    catch (e) { accMsg('Не удалось отправить код: ' + e.message, false); }
-  };
-  $('#loginBtn').onclick = async () => {
-    const r = $('#roleId').value.trim(), z = $('#zoneId').value.trim(), vc = $('#vc').value.trim();
-    if (!vc) return accMsg('Введи код из почты.', false);
-    accMsg('Вхожу…');
-    try { await brain.connectAccount(r, z, vc); populateDatalist(); renderStatus(); await renderAccount(); accMsg('Аккаунт подключён. Рекомендации теперь учитывают твой пул и ранг.'); }
-    catch (e) { accMsg('Ошибка входа: ' + e.message, false); }
-  };
+  // аккаунт
+  $('#sendCode').onclick = async () => { const r = $('#roleId').value.trim(), z = $('#zoneId').value.trim(); if (!r || !z) return accMsg('Введи Game ID и Server ID.', false); accMsg('Отправляю код…'); try { await brain.account.sendCode(r, z); $('#vcRow').classList.remove('hidden'); accMsg('Код отправлен во внутриигровую почту (5 минут).'); } catch (e) { accMsg('Не удалось: ' + e.message, false); } };
+  $('#loginBtn').onclick = async () => { const r = $('#roleId').value.trim(), z = $('#zoneId').value.trim(), vc = $('#vc').value.trim(); if (!vc) return accMsg('Введи код.', false); accMsg('Вхожу…'); try { await brain.connectAccount(r, z, vc); populateDatalist(); renderStatus(); await renderAccount(); accMsg('Аккаунт подключён.'); } catch (e) { accMsg('Ошибка входа: ' + e.message, false); } };
   $('#logoutBtn').onclick = async () => { await brain.disconnectAccount(); renderStatus(); renderAccount(); };
   $('#personalize').onchange = (e) => { brain.personalize = e.target.checked; };
-  if (brain.restoreAccount()) { renderAccount(); }
+  $('#refreshDash').onclick = renderDashboard;
+  $('#ownedSearch').oninput = (e) => renderOwnedGrid(e.target.value);
+  if (brain.restoreAccount()) { setTimeout(renderAccount, 500); }
 }
 main();

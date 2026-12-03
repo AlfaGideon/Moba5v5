@@ -80,6 +80,11 @@ class DataRepository(private val ctx: Context) {
 
     suspend fun counters(heroId: String): List<CounterEntry> = try { live.counters(heroId) } catch (_: Exception) { emptyList() }
     suspend fun builds(heroId: String, lane: String): List<LiveBuild> = try { live.builds(heroId, lane) } catch (_: Exception) { emptyList() }
+    private var emblemsCache: Map<String, Emblem>? = null
+    suspend fun emblems(): Map<String, Emblem> {
+        if (emblemsCache == null) emblemsCache = try { live.emblems() } catch (_: Exception) { emptyMap() }
+        return emblemsCache ?: emptyMap()
+    }
 
     fun byId(id: String): Hero? = catalog.firstOrNull { it.id == id }
     fun traitsFor(hero: Hero?): HeroTrait? = hero?.let { traitIndex[norm(it.name)] ?: traitIndex[norm(it.ru)] }

@@ -1,6 +1,7 @@
 package com.moba5v5.coach.data
 
 // Модели данных. id — String (числовой id из live API или slug из офлайн-снимка).
+import org.json.JSONObject
 
 data class Hero(val id: String, val name: String, val ru: String, val roles: List<String>, val lanes: List<String>, val head: String = "")
 data class Stat(val win: Double, val pick: Double, val ban: Double)
@@ -10,12 +11,17 @@ data class Kit(val dmg: String, val traits: List<String>, val scaling: List<Stri
 data class CounterLaw(val a: String, val b: String, val w: Double, val why: String)
 data class EffectMap(val need: String?, val scaling: String?, val why: String?)
 data class Rules(val counterLaws: List<CounterLaw>, val synergyLaws: List<CounterLaw>, val itemEffectNeeds: Map<String, EffectMap>)
-data class LiveBuild(val equipid: List<String>, val win: Double, val pick: Double, val emblem: String?, val spell: String?)
+data class LiveBuild(val equipid: List<String>, val win: Double, val pick: Double, val emblem: String?, val spell: String?, val emblemId: String = "", val talents: List<String> = emptyList())
 data class CounterEntry(val id: String, val inc: Double)
 data class Need(val intensity: Int, val why: String)
 data class GameState(val minute: Int = 10, val goldDiff: Int = 0, val fedEnemy: String? = null)
 data class PoolEntry(val id: String, val tc: Int, val wc: Int)
-data class Suggestion(val hero: Hero, val score: Double, val reasons: List<String>)
+data class Suggestion(val hero: Hero, val score: Double, val reasons: List<String>, val owned: Boolean = true)
 data class BuildEntry(val item: Item?, val reason: String)
 data class BuildResult(val items: List<BuildEntry>, val spell: String?, val emblem: String?, val needs: Map<String, Need>, val source: String)
 data class ThreatProfile(val tags: Map<String, Int>, val dmg: Map<String, Int>, val healSources: List<String>, val heroes: List<Pair<Hero, Kit>>)
+data class Emblem(val id: String, val name: String, val desc: String)
+data class PrepResult(val hero: Hero, val lane: String, val source: String, val emblem: String?, val spell: String?, val win: Double, val talents: List<String>, val items: List<Item>)
+data class FunItem(val item: Item, val reason: String)
+data class FunBuild(val themeId: String, val emoji: String, val title: String, val desc: String, val hero: Hero, val items: List<FunItem>, val spell: String, val viability: String, val against: String, val funRating: Int)
+data class AccountDashboard(val sid: Int?, val sids: List<Int>, val info: JSONObject?, val stats: JSONObject?, val frequent: JSONObject?, val matches: JSONObject?, val friends: JSONObject?, val privacy: JSONObject?)

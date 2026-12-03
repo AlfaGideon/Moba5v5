@@ -42,24 +42,32 @@ export class AccountClient {
   // Список сезонов → текущий sid.
   async season() { const j = await this._req('GET', '/user/season', { auth: true }); return j?.data?.sids || []; }
   // Частые герои за сезон.
-  async frequentHeroes(sid, limit = 12) {
+  async frequentHeroes(sid, limit = 15) {
     const j = await this._req('GET', '/user/heroes/frequent', { auth: true, params: { sid, limit } });
-    const list = j?.data?.list || j?.data?.heroes || j?.data?.records || [];
-    return list.map((x) => ({ id: x.hid ?? x.hid_e?.id, name: x.hid_e?.n, icon: x.hid_e?.i2x || x.hid_e?.ix, tc: x.tc || 0, wc: x.wc || 0 })).filter((x) => x.id);
+    const list = j?.data?.result || j?.data?.list || j?.data?.heroes || j?.data?.records || [];
+    return list.map((x) => ({ id: x.hid ?? x.hid_e?.id, name: x.hid_e?.n, icon: x.hid_e?.i2x || x.hid_e?.ix, tc: x.tc || 0, wc: x.wc || 0, bs: x.bs, mr: x.mr, mrp: x.mrp, p: x.p, raw: x })).filter((x) => x.id);
   }
   // Винрейт по конкретному герою.
   async matchesByHero(heroId, sid) {
     const j = await this._req('GET', `/user/matches/hero/${heroId}`, { auth: true, params: sid ? { sid } : {} });
-    const d = j?.data || {};
-    return { hid: d.hid, tc: d.tc || 0, wc: d.wc || 0, wr: d.tc ? (d.wc / d.tc) : null };
+    const d = j?.data || {}; const hi = d.hi || d;
+    return { hid: hi.hid, tc: hi.tc || 0, wc: hi.wc || 0, wr: hi.tc ? (hi.wc / hi.tc) : null, raw: d };
   }
   // История матчей (курсорная пагинация).
   async matches(sid, limit = 10, lastCursor) {
     const params = { sid, limit }; if (lastCursor) params.last_cursor = lastCursor;
     const j = await this._req('GET', '/user/matches', { auth: true, params });
-    return { list: j?.data?.list || j?.data?.records || [], pageInfo: j?.data?.pageInfo || {} };
+    return { list: j?.data?.result || j?.data?.list || j?.data?.records || [], pageInfo: j?.data?.pageInfo || {}, raw: j?.data };
   }
   async stats() { const j = await this._req('GET', '/user/stats', { auth: true }); return j?.data || {}; }
+  // Детали матча (все 10 игроков, предметы, KDA).
+  async matchDetails(bid) { const j = await this._req('GET', `/user/matches/${bid}`, { auth: true }); return j?.data?.result || j?.data || []; }
+  // Друзья.
+  async friends() { const j = await this._req('GET', '/user/friends', { auth: true }); return j?.data || {}; }
+  // Настройки приватности.
+  async privacy() { const j = await this._req('GET', '/user/privacy/settings', { auth: true }); return j?.data || {}; }
+  // Сырой ответ любого эндпоинта (для дашборда «все параметры»).
+  async raw(path, params = {}) { const j = await this._req('GET', path, { auth: true, params }); return j; }
 }
 
 // Ранг игрока → bracket живой статистики.

@@ -107,9 +107,13 @@ const z = (x, mean, sd) => (sd ? (x - mean) / sd : 0);
 
 // ---- Контрпики: механики × живые контры × мета × синергия ---------------
 export function counterSuggestions(ctx) {
-  const { myLane, enemies, allies, catalog, stats = {}, counters = {}, traits, rules, idx, pool = [], weights = {} } = ctx;
+  const { myLane, myLanes, enemies, allies, catalog, stats = {}, counters = {}, traits, rules, idx, pool = [], owned = null, ownedOnly = false, weights = {} } = ctx;
   const W = { mech: 1.0, live: 40, meta: 2.0, syn: 0.8, pool: 2.5, ...weights };
   const poolMap = new Map(pool.map((p) => [String(p.id), p]));
+  // Мульти-роли: несколько линий или генералист (all / пусто = без фильтра).
+  const lanes = (myLanes && myLanes.length) ? myLanes : (myLane ? [myLane] : []);
+  const generalist = lanes.length === 0 || lanes.includes('all');
+  const ownedSet = owned ? new Set(owned.map(String)) : null;
   const enemyKits = enemies.filter(Boolean).map((e) => ({ hero: e, kit: effectiveKit(e, idx) }));
   const allyKits = allies.filter(Boolean).map((a) => ({ hero: a, kit: effectiveKit(a, idx) }));
 
@@ -120,10 +124,12 @@ export function counterSuggestions(ctx) {
 
   const out = [];
   for (const c of catalog) {
-    const lanes = c.lanes || [];
-    if (myLane && lanes.length && !lanes.includes(myLane)) continue;
+    const cLanes = c.lanes || [];
+    if (!generalist && cLanes.length && !cLanes.some((l) => lanes.includes(l))) continue;
     if (enemies.some((e) => e && String(e.id) === String(c.id))) continue;
     if (allies.some((a) => a && String(a.id) === String(c.id))) continue;
+    const isOwned = ownedSet ? ownedSet.has(String(c.id)) : true;
+    if (ownedSet && ownedOnly && !isOwned) continue;
     const kit = effectiveKit(c, idx);
     let mech = 0, live = 0, syn = 0; const reasons = [];
 
@@ -158,16 +164,19 @@ export function counterSuggestions(ctx) {
       reasons.unshift(`из твоего пула: ${mine.tc || 0} матчей, WR ${(myWr * 100).toFixed(0)}%`);
     }
 
-    const score = W.mech * mech + W.live * live + W.meta * meta + W.syn * syn + W.pool * poolBonus;
-    out.push({ hero: c, kit, score, parts: { mech, live, meta, syn, pool: poolBonus }, reasons: reasons.slice(0, 4) });
+    let score = W.mech * mech + W.live * live + W.meta * meta + W.syn * syn + W.pool * poolBonus;
+    if (ownedSet && !isOwned) { score -= 6; reasons.push('не куплен — нужно купить'); }
+    out.push({ hero: c, kit, score, owned: isOwned, parts: { mech, live, meta, syn, pool: poolBonus }, reasons: reasons.slice(0, 4) });
   }
   return out.sort((a, b) => b.score - a.score);
 }
 
 // ---- Баны: мета-сила × давление на мою роль -----------------------------
 export function banSuggestions(ctx) {
-  const { myLane, catalog, stats = {}, traits, rules, idx } = ctx;
-  const laneHeroes = catalog.filter((c) => (c.lanes || []).includes(myLane));
+  const { myLane, myLanes, catalog, stats = {}, traits, rules, idx } = ctx;
+  const lanes = (myLanes && myLanes.length) ? myLanes : (myLane ? [myLane] : []);
+  const generalist = lanes.length === 0 || lanes.includes('all');
+  const laneHeroes = generalist ? catalog : catalog.filter((c) => (c.lanes || []).some((l) => lanes.includes(l)));
   const laneKits = laneHeroes.map((c) => effectiveKit(c, idx));
   const wrs = Object.values(stats).map((s) => s.win).filter((x) => x > 0);
   const mean = wrs.reduce((a, b) => a + b, 0) / (wrs.length || 1);

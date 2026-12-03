@@ -60,17 +60,20 @@ class CoachEngine(private val repo: DataRepository) {
         return needs
     }
 
-    fun counterSuggestions(myLane: String, enemies: List<Hero>, allies: List<Hero>, counters: Map<String, List<CounterEntry>>, pool: List<PoolEntry>): List<Suggestion> {
+    fun counterSuggestions(lanes: List<String>, enemies: List<Hero>, allies: List<Hero>, counters: Map<String, List<CounterEntry>>, pool: List<PoolEntry>, owned: Set<String>? = null, ownedOnly: Boolean = false): List<Suggestion> {
         val enemyKits = enemies.map { it to repo.effectiveKit(it) }
         val allyKits = allies.map { it to repo.effectiveKit(it) }
         val wrs = repo.stats.values.map { it.win }.filter { it > 0 }
         val mean = if (wrs.isNotEmpty()) wrs.average() else 0.5
         val sd = if (wrs.isNotEmpty()) sqrt(wrs.sumOf { (it - mean) * (it - mean) } / wrs.size).let { if (it == 0.0) 0.03 else it } else 0.03
         val poolMap = pool.associateBy { it.id }
+        val generalist = lanes.isEmpty() || lanes.contains("all")
         val out = ArrayList<Suggestion>()
         for (c in repo.catalog) {
-            if (myLane.isNotEmpty() && c.lanes.isNotEmpty() && !c.lanes.contains(myLane)) continue
+            if (!generalist && c.lanes.isNotEmpty() && c.lanes.none { it in lanes }) continue
             if (enemies.any { it.id == c.id } || allies.any { it.id == c.id }) continue
+            val isOwned = owned?.contains(c.id) ?: true
+            if (owned != null && ownedOnly && !isOwned) continue
             val kit = repo.effectiveKit(c)
             var mech = 0.0; var live = 0.0; var syn = 0.0; val reasons = ArrayList<String>()
             for ((e, ek) in enemyKits) {
@@ -96,14 +99,16 @@ class CoachEngine(private val repo: DataRepository) {
                 poolBonus = 1 + max(0.0, myWr - 0.5) * 4 + min(1.0, mine.tc / 50.0)
                 reasons.add(0, "из твоего пула: ${mine.tc} матчей, WR ${"%.0f".format(myWr * 100)}%")
             }
-            val score = mech + 40 * live + 2.0 * meta + 0.8 * syn + 2.5 * poolBonus
-            out.add(Suggestion(c, score, reasons.take(4)))
+            var score = mech + 40 * live + 2.0 * meta + 0.8 * syn + 2.5 * poolBonus
+            if (owned != null && !isOwned) { score -= 6.0; reasons.add("не куплен — нужно купить") }
+            out.add(Suggestion(c, score, reasons.take(4), isOwned))
         }
         return out.sortedByDescending { it.score }
     }
 
-    fun banSuggestions(myLane: String): List<Suggestion> {
-        val laneKits = repo.catalog.filter { it.lanes.contains(myLane) }.map { repo.effectiveKit(it) }
+    fun banSuggestions(lanes: List<String>): List<Suggestion> {
+        val generalist = lanes.isEmpty() || lanes.contains("all")
+        val laneKits = repo.catalog.filter { generalist || it.lanes.any { l -> l in lanes } }.map { repo.effectiveKit(it) }
         val wrs = repo.stats.values.map { it.win }.filter { it > 0 }
         val mean = if (wrs.isNotEmpty()) wrs.average() else 0.5
         val out = ArrayList<Suggestion>()
@@ -210,5 +215,80 @@ class CoachEngine(private val repo: DataRepository) {
         build = ArrayList(build.sortedBy { rank(it) }.distinct().take(6))
         val entries = build.map { BuildEntry(repo.items[it], reasons[it] ?: "") }
         return BuildResult(entries, base?.spell, base?.emblem, needs, if (base != null) "live" else "computed")
+    }
+
+    // ---- Подготовка ДО матча: эмблема, таланты, заклинание, ядро (порт core/index.js prep) ----
+    suspend fun prep(heroId: String): PrepResult? {
+        val hero = repo.byId(heroId) ?: return null
+        val lane = hero.lanes.firstOrNull() ?: "gold"
+        val top = repo.builds(heroId, lane).maxByOrNull { it.pick }
+        val emblems = repo.emblems()
+        val talents = (top?.talents ?: emptyList()).map { emblems[it]?.name ?: "талант $it" }
+        var items = (top?.equipid ?: emptyList()).mapNotNull { repo.items[it] }
+        if (items.isEmpty()) items = solveBuild(hero, emptyList(), GameState(), emptyList()).items.mapNotNull { it.item }.take(4)
+        return PrepResult(hero, lane, if (top != null) "live" else "computed", top?.emblem, top?.spell, top?.win ?: 0.0, talents, items)
+    }
+
+    // ---- ФАН-сборки: необычные, но рабочие под комбинации (порт core/fun.js) ----
+    private data class FunTheme(val id: String, val emoji: String, val title: String, val requires: List<String>, val dmg: String?, val focus: List<String>, val boots: String, val spell: String, val desc: String, val viability: String, val against: String, val funRating: Int)
+    private val funThemes = listOf(
+        FunTheme("drain_roam", "🧛", "Дренаж-роум («роум на лечение»)", listOf("sustain", "regen", "lifesteal", "spellvamp", "melee"), null,
+            listOf("lifesteal", "spellVamp", "hp", "armor", "magicDef", "revive"), "roam", "Aegis / Revitalize",
+            "Ты не лечишь союзников, но тебя невозможно убить: тянешь урон и живёшь за счёт вампиризма и регена.",
+            "Когда команде нужен неубиваемый фронтлайн и сустейн, а хилера нет.", "поук-компы и затяжные файты", 4),
+        FunTheme("damage_tank", "💥", "Танк в урон", listOf("tanky"), null,
+            listOf("physAtk", "magicPower", "physPen", "magicPen", "crit", "burst"), "movement", "Execute / Flicker",
+            "Танк, который внезапно ваншотит. Контроль есть, а урон — сюрприз для врага.",
+            "Когда в команде уже есть фронтлайн и контроль, и ты хочешь снежный ком.", "тонкие керри без защиты", 5),
+        FunTheme("as_mage", "🌀", "Маг в скорость атаки", listOf("ranged", "poke"), "magic",
+            listOf("attackSpeed", "magicPower", "lifesteal", "percentHP"), "movement", "Flicker / Purify",
+            "Маг, который жжёт автоатаками (Перо небес + вампиризм). Кайтишь и не умираешь.",
+            "Против мили-компов, которых можно держать на дистанции.", "мили-дайв без дальнего боя", 4),
+        FunTheme("tank_mm", "🛡", "Стрелок-танк", listOf("ranged", "projectile"), null,
+            listOf("hp", "armor", "magicDef", "percentHP", "attackSpeed"), "movement", "Aegis / Flicker",
+            "Стрелок, которого нельзя сфокусить: живучий ДПС с % уроном по танкам.",
+            "Против дайв-компов, когда команде нужен живучий керри.", "ассасины и дайв", 3),
+        FunTheme("ap_support", "✨", "Саппорт в бурст", listOf("heal", "shield"), "magic",
+            listOf("magicPower", "magicPen", "cdr", "burst"), "movement", "Flicker / Flameshot",
+            "Хилер, который закерриает: полный AP и пробой. Лечение бонусом, урон — основной.",
+            "Когда команде не хватает урона, а ты готов быть керри.", "тонкие команды без маг. защиты", 5),
+    )
+
+    fun funBuilds(heroId: String): List<FunBuild> {
+        val hero = repo.byId(heroId) ?: return emptyList()
+        val kit = repo.effectiveKit(hero)
+        val itemList = repo.items.values.toList()
+        fun fitsFun(it: Item, dmg: String): Boolean {
+            val e = it.effects; val t = it.type.lowercase()
+            if (dmg == "phys" && (t.contains("magic") || e.contains("magicPower") || e.contains("magicPen"))) return false
+            if (dmg == "magic" && (e.contains("physAtk") || e.contains("crit") || e.contains("physPen"))) return false
+            return true
+        }
+        fun isBootsKind(it: Item, kind: String): Boolean {
+            val t = it.type.lowercase(); val n = it.name.lowercase()
+            if (kind == "roam") return t.contains("roam") || Regex("favor|dire hit|conceal|encourage| roam", RegexOption.IGNORE_CASE).containsMatchIn(n)
+            return t.contains("movement") || Regex("boots|ботинк", RegexOption.IGNORE_CASE).containsMatchIn(n)
+        }
+        val out = ArrayList<FunBuild>()
+        for (theme in funThemes) {
+            if (theme.requires.none { it in kit.traits }) continue
+            if (theme.dmg != null && theme.dmg != kit.dmg && kit.dmg != "mixed") continue
+            val dmg = theme.dmg ?: kit.dmg
+            fun score(it: Item): Int {
+                var v = 0
+                for (e in it.effects) { val fi = theme.focus.indexOf(e); if (fi >= 0) v += if (fi < 2) 5 else 3 }
+                if (!fitsFun(it, dmg)) v -= 20
+                return v
+            }
+            val boots = itemList.filter { isBootsKind(it, theme.boots) }.maxByOrNull { score(it) }
+            val rest = itemList.filter { !isBootsKind(it, "movement") && !isBootsKind(it, "roam") && fitsFun(it, dmg) }.sortedByDescending { score(it) }
+            val build = ArrayList<Item>()
+            if (boots != null) build.add(boots)
+            for (it in rest) { if (build.size >= 6) break; if (!build.contains(it)) build.add(it) }
+            out.add(FunBuild(theme.id, theme.emoji, theme.title, theme.desc, hero,
+                build.map { FunItem(it, theme.focus.filter { f -> f in it.effects }.joinToString(", ").ifEmpty { "под тему" }) },
+                theme.spell, theme.viability, theme.against, theme.funRating))
+        }
+        return out.sortedByDescending { it.funRating }
     }
 }
