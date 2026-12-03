@@ -46,9 +46,8 @@ export class CoachBrain {
     this.setRank(bracket);
     let sid = null;
     try { const sids = await this.account.season(); sid = sids[sids.length - 1] || sids[0] || null; } catch {}
-    try { this.pool = sid ? await this.account.frequentHeroes(sid, 15) : []; } catch { this.pool = []; }
+    try { this.pool = sid ? await this.account.frequentHeroes(sid, 200) : []; } catch { this.pool = []; }
     this.personalize = true;
-    this.seedOwnedFromPool();
     await this.refresh();
     return { profile: this.profile, pool: this.pool, rank: this.rank };
   }

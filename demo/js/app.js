@@ -233,13 +233,30 @@ async function renderDashboard() {
 }
 function renderOwnedGrid(filter = '') {
   const n = norm(filter);
-  const heroes = brain.catalog.filter((h) => !n || norm(h.name).includes(n) || norm(h.ru).includes(n));
-  const ownedSet = new Set((brain.owned || []).map(String));
-  $('#ownedCount').textContent = `Куплено: ${ownedSet.size} из ${brain.catalog.length}`;
-  $('#ownedGrid').innerHTML = heroes.map((h) => `<button class="owned-chip ${ownedSet.has(String(h.id)) ? 'on' : ''}" data-id="${h.id}">${esc(h.ru || h.name)}</button>`).join('');
-  document.querySelectorAll('.owned-chip').forEach((b) => b.addEventListener('click', () => {
+  const mode = $('#rosterFilter')?.value || 'all';
+  const owned = new Set((brain.owned || []).map(String));
+  const played = new Map((brain.pool || []).map((p) => [String(p.id), p]));
+  const match = (h) => !n || norm(h.name).includes(n) || norm(h.ru).includes(n);
+  const all = brain.catalog.filter(match);
+  const byRu = (a, b) => (a.ru || a.name).localeCompare(b.ru || b.name, 'ru');
+  let playedList = all.filter((h) => played.has(String(h.id)))
+    .sort((a, b) => (played.get(String(b.id)).tc || 0) - (played.get(String(a.id)).tc || 0));
+  let unplayed = all.filter((h) => !played.has(String(h.id))).sort(byRu);
+  if (mode === 'played') unplayed = [];
+  if (mode === 'unplayed') playedList = [];
+  if (mode === 'owned') { playedList = playedList.filter((h) => owned.has(String(h.id))); unplayed = unplayed.filter((h) => owned.has(String(h.id))); }
+  const chip = (h) => {
+    const id = String(h.id), p = played.get(id), on = owned.has(id);
+    const meta = p && p.tc ? `<small>${p.tc} м · ${Math.round(100 * (p.wc || 0) / p.tc)}%</small>` : '';
+    return `<button class="owned-chip roster-chip ${on ? 'on' : ''}" data-id="${esc(id)}">${portrait(h)}<span>${esc(h.ru || h.name)}</span>${meta}</button>`;
+  };
+  $('#ownedCount').textContent = `Всего героев: ${brain.catalog.length} · сыгранных: ${played.size} · отмечено «есть»: ${owned.size}`;
+  $('#rosterPlayed').innerHTML = playedList.map(chip).join('') || '<div class="empty">Нет сыгранных героев в этом фильтре.</div>';
+  $('#rosterUnplayed').innerHTML = unplayed.map(chip).join('') || '<div class="empty">Нет героев в этом фильтре.</div>';
+  document.querySelectorAll('.roster-chip').forEach((b) => b.addEventListener('click', () => {
     const id = b.dataset.id;
-    if (ownedSet.has(id)) brain.removeOwned(id); else brain.addOwned(id);
+    const on = (brain.owned || []).map(String).includes(id);
+    if (on) brain.removeOwned(id); else brain.addOwned(id);
     renderOwnedGrid($('#ownedSearch').value);
   }));
 }
@@ -372,6 +389,8 @@ async function main() {
   $('#personalize').onchange = (e) => { brain.personalize = e.target.checked; };
   $('#refreshDash').onclick = renderDashboard;
   $('#ownedSearch').oninput = (e) => renderOwnedGrid(e.target.value);
+  $('#rosterFilter').onchange = () => renderOwnedGrid($('#ownedSearch').value);
+  $('#markPlayed').onclick = () => { brain.setOwned([...new Set([...(brain.owned || []), ...brain.pool.map((p) => String(p.id))])]); renderOwnedGrid($('#ownedSearch').value); };
   if (brain.restoreAccount()) { setTimeout(renderAccount, 500); }
 }
 main();
