@@ -137,38 +137,15 @@ export class CoachBrain {
     };
   }
 
-  // Фан-сборки под героя: ситуативные, из кита героя + состава врагов.
-  fun(heroId, { enemies = [], gameState = {} } = {}) {
+  // Фан-комбинации героя: считаются из его параметров (тип урона, скейл), не из линии.
+  // Популярные сборки по всем линиям нужны только для отсева: что уже играется — не предлагаем.
+  async funCombos(heroId) {
     const hero = this.byId(heroId); if (!hero) return [];
-    return funBuilds(hero, { traits: this.traits, rules: this.rules, idx: this.idx, items: this.items, enemies, gameState });
-  }
-
-  // Фан по линиям: для каждой НЕ основной линии героя — его популярная сборка из живой статистики
-  // (эмблема, таланты, заклинание, предметы). Основная линия — где у героя больше всего сборок (сумма пика).
-  async lanePlans(heroId) {
-    const hero = this.byId(heroId); if (!hero) return null;
-    if (!this._emblems) { try { this._emblems = await this.client.emblems(); } catch { this._emblems = {}; } }
     const per = await Promise.all(LANES.map(async (lane) => {
-      let builds = []; try { builds = await this.client.builds(heroId, lane); } catch {}
-      return { lane, builds };
+      try { return await this.client.builds(heroId, lane); } catch { return []; }
     }));
-    const weight = (l) => l.builds.reduce((s, b) => s + (b.pick || 0), 0);
-    const ranked = [...per].sort((a, b) => weight(b) - weight(a));
-    const main = weight(ranked[0]) > 0 ? ranked[0].lane : (hero.lanes?.[0] || 'gold');
-    const fan = per.filter((l) => l.lane !== main).map(({ lane, builds }) => {
-      const top = [...builds].sort((a, b) => (b.pick || 0) - (a.pick || 0))[0];
-      if (!top) return { lane, empty: true };
-      const talents = (top.talents || []).map((id) => {
-        const t = this._emblems[id] || {};
-        return { id, name: t.name || `талант ${id}`, icon: t.icon || '', tier: t.tier || 0, desc: t.desc || '' };
-      }).sort((a, b) => (a.tier || 9) - (b.tier || 9));
-      return {
-        lane, empty: false, win: top.win, pick: top.pick,
-        emblem: top.emblem, emblemIcon: top.emblemIcon, spell: top.spell, spellIcon: top.spellIcon,
-        talents, items: top.equipid.map((id) => this.items[id]).filter(Boolean),
-      };
-    });
-    return { hero, main, fan };
+    const popular = per.flat().map((b) => b.equipid.map(String));
+    return funBuilds(hero, { traits: this.traits, rules: this.rules, idx: this.idx, items: this.items, popular });
   }
 
   // Полный дашборд аккаунта: все параметры, которые отдаёт API.

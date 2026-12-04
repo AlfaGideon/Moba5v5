@@ -297,107 +297,65 @@ class CoachEngine(private val repo: DataRepository) {
         return PrepResult(hero, lane, "computed", top?.emblem ?: rec.first, top?.spell ?: rec.second, top?.win ?: 0.0, talents, items, top?.emblemIcon ?: "", top?.spellIcon ?: "")
     }
 
-    // ---- ФАН по линиям: сборка героя на КАЖДОЙ линии, кроме основной (живая статистика) ----
-    // Основная линия — где у героя больше всего сборок (сумма пика). Остальные четыре — фан.
-    suspend fun lanePlans(heroId: String): LanePlans? {
-        val hero = repo.byId(heroId) ?: return null
-        val per = coroutineScope { LANES_ALL.map { lane -> async { lane to repo.builds(heroId, lane) } }.awaitAll() }
-        val weight = per.associate { it.first to it.second.sumOf { b -> b.pick } }
-        val main = if (weight.values.any { it > 0 }) weight.maxByOrNull { it.value }!!.key else (hero.lanes.firstOrNull() ?: "gold")
-        val emblems = repo.emblems()
-        val fan = per.filter { it.first != main }.map { (lane, builds) ->
-            val top = builds.maxByOrNull { it.pick }
-            if (top == null) LaneBuild(lane, true, 0.0, 0.0, null, "", null, "", emptyList(), emptyList())
-            else LaneBuild(lane, false, top.win, top.pick, top.emblem, top.emblemIcon, top.spell, top.spellIcon,
-                top.talents.map { id -> val e = emblems[id]; Talent(id, e?.name ?: "талант $id", e?.icon ?: "", e?.tier ?: 0, e?.desc ?: "") }
-                    .sortedBy { if (it.tier == 0) 9 else it.tier },
-                top.equipid.mapNotNull { repo.items[it] })
-        }
-        return LanePlans(hero, main, fan)
-    }
-
-    // ---- ФАН-сборки: офф-роли, ВЫЧИСЛЯЕМЫЕ из кита героя + ситуативно под врагов ----
-    // Порт core/fun.js: скоринг = СКЕЙЛ героя (основа) + twist офф-роли + потребности.
-    private data class FunDirection(val id: String, val emoji: String, val title: String, val gate: List<String>, val dmg: String?, val twist: List<String>, val boots: String, val spell: String, val why: String, val idea: String, val funRating: Int)
-    private val funDirections = listOf(
-        FunDirection("drain_roam", "🧛", "Дренаж-роум («роум на лечение»)", listOf("sustain", "regen", "lifesteal", "spellvamp", "melee"), null,
-            listOf("lifesteal", "spellVamp", "hp", "armor", "magicDef", "revive"), "roam", "Aegis / Revitalize",
-            "сустейн/вамп в ките", "неубиваемый фронтлайн за счёт вампиризма и регена", 4),
-        FunDirection("damage_tank", "💥", "Танк в урон", listOf("tanky"), null,
-            listOf("physAtk", "magicPower", "physPen", "magicPen", "crit", "percentHP"), "movement", "Execute / Flicker",
-            "танковость + контроль", "танк, который внезапно ваншотит", 5),
-        FunDirection("as_mage", "🌀", "Маг в скорость атаки", listOf("ranged", "poke"), "magic",
-            listOf("attackSpeed", "magicPower", "lifesteal", "percentHP"), "movement", "Flicker / Purify",
-            "дальний бой + пок", "маг, жгущий автоатаками", 4),
-        FunDirection("tank_mm", "🛡", "Стрелок-танк", listOf("ranged", "projectile"), null,
-            listOf("hp", "armor", "magicDef", "percentHP", "attackSpeed"), "movement", "Aegis / Flicker",
-            "дальний бой + projectile", "живучий ДПС стрелок", 3),
-        FunDirection("ap_support", "✨", "Саппорт в бурст", listOf("heal", "shield"), "magic",
-            listOf("magicPower", "magicPen", "cdr", "burst"), "movement", "Flicker / Flameshot",
-            "хил/щит + маг. урон", "хилер, который закерриает", 5),
-    )
-
-    private fun describeThreat(p: ThreatProfile): String {
-        val parts = ArrayList<String>()
-        val heal = (p.tags["heal"] ?: 0) + (p.tags["regen"] ?: 0) + (p.tags["lifesteal"] ?: 0) + (p.tags["spellvamp"] ?: 0)
-        if (heal >= 2) parts.add("много лечения → антихил")
-        if ((p.dmg["phys"] ?: 0) >= 3) parts.add("физ. урон → броня")
-        if ((p.dmg["magic"] ?: 0) >= 3) parts.add("маг. урон → маг. защита")
-        if ((p.tags["tanky"] ?: 0) >= 2) parts.add("танки → пробой/%HP")
-        if ((p.tags["burst"] ?: 0) >= 3) parts.add("бурст → выживание")
-        return parts.joinToString("; ")
-    }
-
-    fun funBuilds(heroId: String, enemies: List<Hero> = emptyList(), gs: GameState = GameState()): List<FunBuild> {
+    // ---- ФАН-комбинации: из ПАРАМЕТРОВ героя (тип урона, скейл), не из линии ----
+    // Пара параметров «основа + второй» -> предметы под них. Предметы не того типа урона не берём.
+    // Комбинации, похожие на популярные сборки из статистики (по всем линиям), отбрасываем.
+    suspend fun funCombos(heroId: String): List<FunCombo> {
         val hero = repo.byId(heroId) ?: return emptyList()
         val kit = repo.effectiveKit(hero)
-        val itemList = repo.items.values.toList()
-        val profile = threatProfile(enemies)
-        val needs = computeNeeds(profile, gs)
-        fun fitsFun(it: Item, dmg: String): Boolean {
-            val e = it.effects; val t = it.type.lowercase()
-            if (dmg == "phys" && (t.contains("magic") || e.contains("magicPower") || e.contains("magicPen"))) return false
-            if (dmg == "magic" && (e.contains("physAtk") || e.contains("crit") || e.contains("physPen"))) return false
-            return true
+        val dmg = kit.dmg
+        val scaling = kit.scaling.map { it.lowercase() }.toSet()
+        val per = coroutineScope { LANES_ALL.map { lane -> async { repo.builds(heroId, lane) } }.awaitAll() }
+        val popular: List<Set<String>> = per.flatten().map { it.equipid.toSet() }
+        val all = repo.items.values.toList()
+        val boots = all.filter { isBootsKind(it) && fitsDmg(it, dmg) }
+        val rest = all.filter { !isBootsKind(it) && fitsDmg(it, dmg) }
+        val allowed = when (dmg) {
+            "phys" -> listOf("physAtk", "attackSpeed", "crit", "lifesteal", "physPen", "hp", "armor", "percentHP", "trueDamage", "moveSpeed", "cdr")
+            "magic" -> listOf("magicPower", "magicPen", "spellVamp", "cdr", "mana", "hp", "magicDef", "percentHP", "trueDamage", "moveSpeed", "attackSpeed")
+            else -> FUN_RU.keys.toList()
         }
-        fun isBootsKind(it: Item, kind: String): Boolean {
-            val t = it.type.lowercase(); val n = it.name.lowercase()
-            if (kind == "roam") return t.contains("roam") || Regex("favor|dire hit|conceal|encourage| roam", RegexOption.IGNORE_CASE).containsMatchIn(n)
-            return t.contains("movement") || Regex("boots|ботинк", RegexOption.IGNORE_CASE).containsMatchIn(n)
-        }
-        val out = ArrayList<FunBuild>()
-        for (d in funDirections) {
-            if (d.gate.none { it in kit.traits }) continue
-            if (d.dmg != null && d.dmg != kit.dmg && kit.dmg != "mixed") continue
-            val dmg = d.dmg ?: kit.dmg
+        val scalingRu = scaling.map { s -> FUN_RU.entries.firstOrNull { it.key.lowercase() == s }?.value ?: s }.joinToString(", ").ifEmpty { "не определён" }
+        val out = ArrayList<FunCombo>(); val seen = HashSet<String>()
+        for (i in allowed.indices) for (j in i + 1 until allowed.size) {
+            val a = allowed[i]; val b = allowed[j]
             fun score(it: Item): Int {
                 var v = 0
                 for (e in it.effects) {
-                    val m = repo.rules.itemEffectNeeds[e]
-                    if (m?.scaling != null && kit.scaling.contains(m.scaling)) v += 4 // СКЕЙЛ героя — основа
-                    val ti = d.twist.indexOf(e); if (ti >= 0) v += if (ti < 2) 3 else 2
-                    for ((need, info) in needs) if (needEffect(need) == e) v += 2 * info.intensity
+                    if (e == a) v += 3 else if (e == b) v += 2
+                    if (scaling.contains(e.lowercase())) v += 1
                 }
-                if (!fitsFun(it, dmg)) v -= 25
                 return v
             }
-            val boots = itemList.filter { isBootsKind(it, d.boots) }.maxByOrNull { score(it) }
-            val rest = itemList.filter { !isBootsKind(it, "movement") && !isBootsKind(it, "roam") && fitsFun(it, dmg) }.sortedByDescending { score(it) }
+            val ranked = rest.map { it to score(it) }.filter { it.second >= 2 }.sortedByDescending { it.second }.map { it.first }
+            val bootPick = boots.map { it to score(it) }.maxByOrNull { it.second }
             val build = ArrayList<Item>()
-            if (boots != null) build.add(boots)
-            for (it in rest) { if (build.size >= 6) break; if (!build.contains(it)) build.add(it) }
-            val threat = describeThreat(profile)
-            val viability = "Кит позволяет: ${d.why}. " + if (threat.isNotEmpty()) "Ситуативно: $threat." else "Бери, когда команде нужен этот профиль, а не стандартная роль."
-            out.add(FunBuild(d.id, d.emoji, d.title, "${d.idea}. Основано на ките героя: ${d.why}.", hero,
-                build.map { it ->
-                    val why = ArrayList<String>()
-                    for (e in it.effects) { val m = repo.rules.itemEffectNeeds[e]; if (m?.scaling != null && kit.scaling.contains(m.scaling)) { why.add("скейл ${m.scaling}"); break } }
-                    val tw = d.twist.filter { f -> f in it.effects }; if (tw.isNotEmpty()) why.add(tw.take(2).joinToString(", "))
-                    for ((need, info) in needs) if (needEffect(need) in it.effects) { why.add(info.why); break }
-                    FunItem(it, why.joinToString(" · ").ifEmpty { "под тему и скейл" })
-                },
-                d.spell, viability, threat.ifEmpty { "под состав врага" }, d.funRating))
+            if (bootPick != null && bootPick.second > 0) build.add(bootPick.first)
+            for (it in ranked) { if (build.size >= 6) break; if (!build.contains(it)) build.add(it) }
+            if (build.size < 4) continue
+            val overlap = if (popular.isEmpty()) -1 else popular.maxOf { p -> build.count { p.contains(it.id) } }
+            if (overlap >= 4) continue
+            val sig = build.map { it.id }.sorted().joinToString(",")
+            if (!seen.add(sig)) continue
+            val fit = (if (scaling.contains(a.lowercase())) 2 else 0) + (if (scaling.contains(b.lowercase())) 1 else 0)
+            val check = if (overlap < 0) "Сверки со статистикой нет." else "Совпадает с популярными сборками в $overlap из ${build.size} предметов (порог отсева 4)."
+            out.add(FunCombo(
+                title = "${FUN_RU[a]} + ${FUN_RU[b]}",
+                desc = "Основа героя: $scalingRu. Строим на «${FUN_RU[a]}» и «${FUN_RU[b]}». $check",
+                items = build.map { FunItem(it, "даёт: ${listOf(a, b).filter { f -> it.effects.contains(f) }.joinToString(", ") { f -> FUN_RU[f] ?: f }.ifEmpty { "ядро по скейлу героя" }}") },
+                overlap = overlap, checked = overlap >= 0, fit = fit,
+            ))
         }
-        return out.sortedByDescending { it.funRating }
+        return out.sortedWith(compareByDescending<FunCombo> { it.fit }.thenBy { if (it.overlap < 0) 0 else it.overlap }).take(4)
+    }
+
+    private fun isBootsKind(it: Item): Boolean =
+        it.type.lowercase().contains("movement") || Regex("boots|ботинк", RegexOption.IGNORE_CASE).containsMatchIn(it.name)
+
+    private fun fitsDmg(item: Item, dmg: String): Boolean {
+        val e = item.effects; val t = item.type.lowercase()
+        if (dmg == "phys" && (t.contains("magic") || e.contains("magicPower") || e.contains("magicPen"))) return false
+        if (dmg == "magic" && (e.contains("physAtk") || e.contains("crit") || e.contains("physPen"))) return false
+        return true
     }
 }

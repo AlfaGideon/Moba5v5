@@ -157,22 +157,19 @@ async function renderPrepPool() {
 }
 
 // ---------- фан ----------
-// Фан = сборки героя на НЕ основных линиях (по живой статистике каждой линии).
+// Фан-комбинации: считаются из параметров героя (тип урона, скейл), популярные сборки — только для отсева.
 async function renderFun(heroId) {
-  $('#funList').innerHTML = '<div class="empty">Смотрю сборки по линиям…</div>';
-  const plans = await brain.lanePlans(heroId).catch(() => null);
-  if (!plans) { $('#funList').innerHTML = '<div class="empty">Герой не найден или нет данных.</div>'; return; }
-  const mainRu = (LANES.find(([id]) => id === plans.main) || [])[1] || plans.main;
-  const head = `<div class="fun-kit"><span class="reason live">Основная линия: ${esc(mainRu)}</span> <span class="note">Ниже — сборки героя на остальных четырёх линиях.</span></div>`;
-  $('#funList').innerHTML = head + plans.fan.map(funLaneCard).join('');
+  $('#funList').innerHTML = '<div class="empty">Считаю комбинации по параметрам героя…</div>';
+  const list = await brain.funCombos(heroId).catch(() => []);
+  if (!list.length) { $('#funList').innerHTML = '<div class="empty">Для этого героя нет допустимых комбинаций: его тип урона не даёт собрать альтернативу, или нет данных.</div>'; return; }
+  const note = list[0].checked ? 'Сверено с живой статистикой: комбинации отличаются от популярных сборок.' : 'Статистики нет — сверка с популярными сборками не выполнена.';
+  $('#funList').innerHTML = `<div class="fun-kit"><span class="reason live">${esc(note)}</span></div>` + list.map(funCard).join('');
 }
-function funLaneCard(f) {
-  const ru = (LANES.find(([id]) => id === f.lane) || [])[1] || f.lane;
-  if (f.empty) return `<div class="fun-card"><div class="fun-head"><b>${esc(ru)}</b></div><p class="note">По этой линии в статистике почти нет игр — готовой сборки нет.</p></div>`;
-  return `<div class="fun-card"><div class="fun-head"><b>${esc(ru)}</b><span class="fun-rating">винрейт ${pct(f.win)} · пик ${pct(f.pick)}</span></div>
-    <div class="pc-row"><span class="es-chip">${tiny(f.emblemIcon)}<b>Эмблема:</b> ${esc(f.emblem || '—')}</span> <span class="es-chip">${tiny(f.spellIcon)}<b>Заклинание:</b> ${esc(f.spell || '—')}</span></div>
-    <div class="talents-row">${talentChips(f.talents)}</div>
-    <div class="prep-items">${f.items.map((it, i) => prepItem(it, i)).join('')}</div></div>`;
+function funCard(f) {
+  return `<div class="fun-card"><div class="fun-head"><b>${esc(f.title)}</b></div>
+    <p class="note">${esc(f.desc)}</p>
+    <div class="prep-items">${f.items.map((e, i) => prepItem(e.item, i)).join('')}</div>
+    <div class="fun-meta">${f.items.map((e) => `<span class="reason">${esc((e.item.ru || e.item.name) + ': ' + e.reason)}</span>`).join('')}</div></div>`;
 }
 
 // ---------- карта / макро ----------
